@@ -1,13 +1,29 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { MapPin, Bookmark, BadgeCheck, Building2, RefreshCw } from 'lucide-react'
+import {
+  MapPin,
+  Bookmark,
+  BadgeCheck,
+  Building2,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react'
 
-export default function BrowseFeed({ savedListings, onToggleSave, onSelectListing, onGoToPost }) {
+export default function BrowseFeed({
+  savedListings,
+  onToggleSave,
+  onSelectListing,
+  onGoToPost,
+}) {
   const [listings, setListings] = useState([])
   const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('All')
   const [genderFilter, setGenderFilter] = useState('All')
   const [maxRent, setMaxRent] = useState('All')
+  const [verifiedOnly, setVerifiedOnly] = useState(false)
+  const [sortBy, setSortBy] = useState('newest')
 
   const fetchListings = async () => {
     setLoading(true)
@@ -26,12 +42,37 @@ export default function BrowseFeed({ savedListings, onToggleSave, onSelectListin
     fetchListings()
   }, [])
 
-  const filteredListings = listings.filter((item) => {
-    if (categoryFilter !== 'All' && item.category !== categoryFilter) return false
-    if (genderFilter !== 'All' && item.gender !== genderFilter) return false
-    if (maxRent !== 'All' && item.rent > Number(maxRent)) return false
-    return true
-  })
+  const resetFilters = () => {
+    setSearchQuery('')
+    setCategoryFilter('All')
+    setGenderFilter('All')
+    setMaxRent('All')
+    setVerifiedOnly(false)
+    setSortBy('newest')
+  }
+
+  const filteredListings = listings
+    .filter((item) => {
+      if (categoryFilter !== 'All' && item.category !== categoryFilter) return false
+      if (genderFilter !== 'All' && item.gender !== genderFilter) return false
+      if (maxRent !== 'All' && item.rent > Number(maxRent)) return false
+      if (verifiedOnly && !item.profiles?.is_verified) return false
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase()
+        const inTitle = item.title?.toLowerCase().includes(q)
+        const inDesc = item.description?.toLowerCase().includes(q)
+        const inTags = item.tags?.some((tag) => tag.toLowerCase().includes(q))
+        if (!inTitle && !inDesc && !inTags) return false
+      }
+
+      return true
+    })
+    .sort((a, b) => {
+      if (sortBy === 'rent_asc') return a.rent - b.rent
+      if (sortBy === 'distance_asc') return a.distance_km - b.distance_km
+      return new Date(b.created_at) - new Date(a.created_at)
+    })
 
   const isSaved = (id) => savedListings.some((item) => item.id === id)
 
@@ -63,49 +104,94 @@ export default function BrowseFeed({ savedListings, onToggleSave, onSelectListin
         </div>
       </header>
 
-      <div className="max-w-md mx-auto px-4 pt-4 space-y-4">
-        {/* Filter 1: Category Pills */}
-        <div className="flex gap-2">
+      <div className="max-w-md mx-auto px-4 pt-4 space-y-3">
+        {/* Search Bar */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by area, PG name, or tag (e.g. AC, Veg)..."
+            className="w-full pl-10 pr-9 py-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+              aria-label="Clear search"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Category Pills + Verified Only Toggle */}
+        <div className="flex flex-wrap items-center gap-2">
           {['All', 'PG', 'Flatmate'].map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategoryFilter(cat)}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                 categoryFilter === cat
                   ? 'bg-[#330285] text-white shadow-sm'
                   : 'bg-white text-slate-600 border border-slate-200 hover:border-[#330285]/40'
               }`}
             >
-              {cat === 'All' ? 'All Stays' : cat === 'PG' ? 'PG Rooms' : 'Need Flatmate'}
+              {cat === 'All' ? 'All Stays' : cat === 'PG' ? 'PG Rooms' : 'Flatmate'}
             </button>
           ))}
+
+          <button
+            type="button"
+            onClick={() => setVerifiedOnly(!verifiedOnly)}
+            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+              verifiedOnly
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+            }`}
+          >
+            <BadgeCheck className="w-3.5 h-3.5" />
+            Verified Only
+          </button>
         </div>
 
-        {/* Filter 2 & 3: Gender & Max Rent */}
-        <div className="grid grid-cols-2 gap-2.5">
+        {/* Gender, Max Rent & Sort */}
+        <div className="grid grid-cols-3 gap-2">
           <select
             value={genderFilter}
             onChange={(e) => setGenderFilter(e.target.value)}
-            className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
+            className="w-full px-2.5 py-2 text-[11px] font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
           >
             <option value="All">Gender: Any</option>
             <option value="Boys">Boys Only</option>
             <option value="Girls">Girls Only</option>
-            <option value="Any">Co-ed / Any</option>
+            <option value="Any">Co-ed</option>
           </select>
 
           <select
             value={maxRent}
             onChange={(e) => setMaxRent(e.target.value)}
-            className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
+            className="w-full px-2.5 py-2 text-[11px] font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
           >
-            <option value="All">Rent: Any Budget</option>
-            <option value="6000">Under ₹6,000/mo</option>
-            <option value="8000">Under ₹8,000/mo</option>
-            <option value="10000">Under ₹10,000/mo</option>
-            <option value="15000">Under ₹15,000/mo</option>
-            <option value="20000">Under ₹20,000/mo</option>
+            <option value="All">Any Rent</option>
+            <option value="6000">≤ ₹6,000</option>
+            <option value="8000">≤ ₹8,000</option>
+            <option value="10000">≤ ₹10,000</option>
+            <option value="15000">≤ ₹15,000</option>
+            <option value="20000">≤ ₹20,000</option>
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="w-full px-2.5 py-2 text-[11px] font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
+          >
+            <option value="newest">Newest</option>
+            <option value="rent_asc">Lowest Rent</option>
+            <option value="distance_asc">Nearest</option>
           </select>
         </div>
 
@@ -121,15 +207,23 @@ export default function BrowseFeed({ savedListings, onToggleSave, onSelectListin
             <p className="text-xs text-slate-500 mt-1 mb-4">
               {listings.length === 0
                 ? 'Be the first student to post a PG or flatmate request!'
-                : 'Try clearing your filters to see more listings.'}
+                : 'Try clearing your search or filters to see more listings.'}
             </p>
-            {listings.length === 0 && (
+            {listings.length === 0 ? (
               <button
                 type="button"
                 onClick={onGoToPost}
                 className="px-4 py-2 bg-[#330285] text-white text-xs font-semibold rounded-xl cursor-pointer"
               >
                 Post a Listing
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-4 py-2 bg-[#f3effa] text-[#330285] text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                Reset Filters
               </button>
             )}
           </div>
