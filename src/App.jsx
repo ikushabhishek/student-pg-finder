@@ -1,122 +1,193 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useState } from 'react'
+import { supabase } from './supabaseClient'
+import AuthScreen from './components/AuthScreen'
+import BrowseFeed from './components/BrowseFeed'
+import ListingDetails from './components/ListingDetails'
+import PostListing from './components/PostListing'
+import SavedShortlist from './components/SavedShortlist'
+import ProfileScreen from './components/ProfileScreen'
+import BottomNav from './components/BottomNav'
+import { Lock } from 'lucide-react'
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [session, setSession] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [activeTab, setActiveTab] = useState('home')
+  const [selectedListing, setSelectedListing] = useState(null)
+  const [isResettingPassword, setIsResettingPassword] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [resetMsg, setResetMsg] = useState('')
+
+  const [savedListings, setSavedListings] = useState(() => {
+    try {
+      const saved = localStorage.getItem('cozygrad_saved')
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      return []
+    }
+  })
+
+  const ensureProfile = async (user) => {
+    if (!user) return
+    const isVerified = /\.(ac\.in|edu|edu\.in)$/i.test(user.email || '')
+    await supabase.from('profiles').upsert(
+      {
+        id: user.id,
+        full_name: user.user_metadata?.full_name || 'CozyGrad Student',
+        email: user.email,
+        is_verified: isVerified,
+      },
+      { onConflict: 'id', ignoreDuplicates: true }
+    )
+  }
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session)
+      if (session?.user) ensureProfile(session.user)
+      setLoading(false)
+    })
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      setSession(session)
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsResettingPassword(true)
+      }
+      if (session?.user) {
+        ensureProfile(session.user)
+      }
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  const handleUpdatePassword = async (e) => {
+    e.preventDefault()
+    if (newPassword.length < 6) {
+      setResetMsg('Password must be at least 6 characters.')
+      return
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword })
+    if (error) {
+      setResetMsg(error.message)
+    } else {
+      setIsResettingPassword(false)
+      setNewPassword('')
+      setResetMsg('')
+    }
+  }
+
+  const handleToggleSave = (listing) => {
+    setSavedListings((prev) => {
+      const exists = prev.some((item) => item.id === listing.id)
+      const updated = exists
+        ? prev.filter((item) => item.id !== listing.id)
+        : [listing, ...prev]
+      localStorage.setItem('cozygrad_saved', JSON.stringify(updated))
+      return updated
+    })
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f7f5fc] text-[#330285] text-sm font-medium">
+        Loading CozyGrad...
+      </div>
+    )
+  }
+
+  if (isResettingPassword) {
+    return (
+      <div className="min-h-screen bg-[#f7f5fc] flex items-center justify-center px-5">
+        <div className="bg-white rounded-2xl shadow-sm border border-[#330285]/10 p-6 w-full max-w-md">
+          <h2 className="text-lg font-bold text-[#330285] mb-1">Set New Password</h2>
+          <p className="text-xs text-slate-500 mb-4">
+            Enter a new password for your CozyGrad account.
+          </p>
+          {resetMsg && (
+            <div className="mb-3 p-2.5 rounded-xl bg-red-50 text-red-700 text-xs">
+              {resetMsg}
+            </div>
+          )}
+          <form onSubmit={handleUpdatePassword} className="space-y-4">
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+              <input
+                type="password"
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="New password (min 6 characters)"
+                className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 bg-[#330285] text-white font-semibold text-sm rounded-xl cursor-pointer"
+            >
+              Save New Password
+            </button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  if (!session) {
+    return <AuthScreen />
+  }
+
+  if (selectedListing) {
+    return (
+      <ListingDetails
+        listing={selectedListing}
+        isSaved={savedListings.some((item) => item.id === selectedListing.id)}
+        onToggleSave={handleToggleSave}
+        onBack={() => setSelectedListing(null)}
+      />
+    )
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="min-h-screen bg-[#f7f5fc]">
+      {activeTab === 'home' && (
+        <BrowseFeed
+          savedListings={savedListings}
+          onToggleSave={handleToggleSave}
+          onSelectListing={(item) => setSelectedListing(item)}
+          onGoToPost={() => setActiveTab('post')}
+        />
+      )}
 
-      <div className="ticks"></div>
+      {activeTab === 'post' && (
+        <PostListing
+          session={session}
+          onPostSuccess={() => setActiveTab('home')}
+        />
+      )}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      {activeTab === 'saved' && (
+        <SavedShortlist
+          savedListings={savedListings}
+          onToggleSave={handleToggleSave}
+          onSelectListing={(item) => setSelectedListing(item)}
+          onGoToHome={() => setActiveTab('home')}
+        />
+      )}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      {activeTab === 'profile' && (
+        <ProfileScreen
+          session={session}
+          onSelectListing={(item) => setSelectedListing(item)}
+          onGoToPost={() => setActiveTab('post')}
+        />
+      )}
+
+      <BottomNav
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        savedCount={savedListings.length}
+      />
+    </div>
   )
 }
-
-export default App
