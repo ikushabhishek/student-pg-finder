@@ -16,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react'
 
-const ADMIN_EMAIL = 'your_admin_email@gmail.com'
+const ADMIN_EMAIL = 'cozygrad.stay@gmail.com'
 
 export default function ProfileScreen({ session, onSelectListing, onGoToPost }) {
   const [profile, setProfile] = useState(null)
