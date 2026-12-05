@@ -7,15 +7,21 @@ import PostListing from './components/PostListing'
 import SavedShortlist from './components/SavedShortlist'
 import ProfileScreen from './components/ProfileScreen'
 import BottomNav from './components/BottomNav'
-import { Lock } from 'lucide-react'
+import PasswordStrength, { isPasswordStrong } from './components/PasswordStrength'
+import { Lock, Eye, EyeOff } from 'lucide-react'
 
 export default function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('home')
   const [selectedListing, setSelectedListing] = useState(null)
+
+  // Password reset states
   const [isResettingPassword, setIsResettingPassword] = useState(false)
   const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showNewPass, setShowNewPass] = useState(false)
+  const [showConfirmPass, setShowConfirmPass] = useState(false)
   const [resetMsg, setResetMsg] = useState('')
 
   const [savedListings, setSavedListings] = useState(() => {
@@ -63,16 +69,24 @@ export default function App() {
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault()
-    if (newPassword.length < 6) {
-      setResetMsg('Password must be at least 6 characters.')
+    setResetMsg('')
+
+    if (!isPasswordStrong(newPassword)) {
+      setResetMsg('Please meet all password strength requirements.')
       return
     }
+    if (newPassword !== confirmPassword) {
+      setResetMsg('Passwords do not match. Please re-enter carefully.')
+      return
+    }
+
     const { error } = await supabase.auth.updateUser({ password: newPassword })
     if (error) {
       setResetMsg(error.message)
     } else {
       setIsResettingPassword(false)
       setNewPassword('')
+      setConfirmPassword('')
       setResetMsg('')
     }
   }
@@ -98,32 +112,79 @@ export default function App() {
 
   if (isResettingPassword) {
     return (
-      <div className="min-h-screen bg-[#f7f5fc] flex items-center justify-center px-5">
+      <div className="min-h-screen bg-[#f7f5fc] flex items-center justify-center px-5 py-8">
         <div className="bg-white rounded-2xl shadow-sm border border-[#330285]/10 p-6 w-full max-w-md">
           <h2 className="text-lg font-bold text-[#330285] mb-1">Set New Password</h2>
           <p className="text-xs text-slate-500 mb-4">
-            Enter a new password for your CozyGrad account.
+            Create a strong password for your CozyGrad account.
           </p>
+
           {resetMsg && (
-            <div className="mb-3 p-2.5 rounded-xl bg-red-50 text-red-700 text-xs">
+            <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
               {resetMsg}
             </div>
           )}
+
           <form onSubmit={handleUpdatePassword} className="space-y-4">
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-              <input
-                type="password"
-                required
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="New password (min 6 characters)"
-                className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-              />
+            {/* New Password */}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                New Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <input
+                  type={showNewPass ? 'text' : 'password'}
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  className="w-full pl-10 pr-10 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPass(!showNewPass)}
+                  className="absolute right-3 top-3 text-slate-400 cursor-pointer"
+                  aria-label="Toggle new password visibility"
+                >
+                  {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <PasswordStrength password={newPassword} />
             </div>
+
+            {/* Confirm New Password */}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Confirm New Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <input
+                  type={showConfirmPass ? 'text' : 'password'}
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="w-full pl-10 pr-10 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPass(!showConfirmPass)}
+                  className="absolute right-3 top-3 text-slate-400 cursor-pointer"
+                  aria-label="Toggle confirm password visibility"
+                >
+                  {showConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {confirmPassword && newPassword !== confirmPassword && (
+                <p className="text-[11px] text-red-600 mt-1">Passwords do not match yet.</p>
+              )}
+            </div>
+
             <button
               type="submit"
-              className="w-full py-3 bg-[#330285] text-white font-semibold text-sm rounded-xl cursor-pointer"
+              className="w-full py-3 bg-[#330285] hover:bg-[#260166] text-white font-semibold text-sm rounded-xl cursor-pointer"
             >
               Save New Password
             </button>

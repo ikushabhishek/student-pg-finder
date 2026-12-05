@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { Mail, Lock, User, Eye, EyeOff, CheckCircle2, Info, ArrowLeft } from 'lucide-react'
+import PasswordStrength, { isPasswordStrong } from './PasswordStrength'
 
 export default function AuthScreen() {
   const [mode, setMode] = useState('signin') // 'signin' | 'signup' | 'forgot'
@@ -33,8 +34,10 @@ export default function AuthScreen() {
         if (!fullName.trim()) {
           throw new Error('Please enter your full name.')
         }
-        if (password.length < 6) {
-          throw new Error('Password must be at least 6 characters long.')
+        if (!isPasswordStrong(password)) {
+          throw new Error(
+            'Password must have 6+ characters, 1 uppercase, 1 lowercase, 1 number, and 1 special character.'
+          )
         }
 
         const { data, error } = await supabase.auth.signUp({
@@ -81,7 +84,7 @@ export default function AuthScreen() {
         {/* App Header */}
         <div className="text-center mb-7">
           <img
-            src="/favicon.svg"
+            src="/cozygrad-favicon.svg"
             alt="CozyGrad Logo"
             className="w-16 h-16 mx-auto mb-3 rounded-full shadow-md"
           />
@@ -238,6 +241,8 @@ export default function AuthScreen() {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+
+                {mode === 'signup' && <PasswordStrength password={password} />}
               </div>
             )}
 
