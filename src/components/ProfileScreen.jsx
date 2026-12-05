@@ -14,6 +14,8 @@ import {
   ShieldAlert,
   CheckCircle2,
   XCircle,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
 
 const ADMIN_EMAIL = 'cozygrad.stay@gmail.com'
@@ -33,6 +35,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [idPreview, setIdPreview] = useState(null)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
+  const [showForm, setShowForm] = useState(false)
 
   const isAdmin =
     session.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
@@ -57,6 +60,13 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       setCurrentYear(profileData.current_year || '1st Year')
       setGradYear(profileData.grad_year ? String(profileData.grad_year) : '')
       setIdPreview(profileData.student_id_url || null)
+
+      // Expand form only if unverified or rejected
+      const needsAction =
+        !profileData.verification_status ||
+        profileData.verification_status === 'unverified' ||
+        profileData.verification_status === 'rejected'
+      setShowForm(needsAction)
     }
 
     if (listingsData) setMyListings(listingsData)
@@ -128,6 +138,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
 
       setSaveMsg('Submitted! Your College ID is now pending review.')
       setIdFile(null)
+      setShowForm(false)
       fetchData()
     } catch (err) {
       setSaveMsg(err.message || 'Could not save details.')
@@ -198,7 +209,12 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           </div>
 
           <div className="mt-4 pt-3.5 border-t border-slate-100">
-            {isAlumni ? (
+            {isAdmin ? (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#330285] text-white">
+                <BadgeCheck className="w-4 h-4" />
+                CozyGrad Admin Account
+              </div>
+            ) : isAlumni ? (
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
                 <ShieldAlert className="w-4 h-4" />
                 Alumni Account (Posting Locked)
@@ -278,127 +294,151 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           </div>
         )}
 
-        {/* Academic Details & College ID Verification Form */}
-        <form
-          onSubmit={handleSaveVerification}
-          className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5"
-        >
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Student Academic Verification
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Required to post PG or flatmate listings on CozyGrad.
-            </p>
-          </div>
+        {/* Academic Details & College ID Verification (Hidden for Admin, Collapsible when Pending/Verified) */}
+        {!isAdmin && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Student Academic Details
+                </h3>
+                {!showForm && profile?.college_name && (
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    {profile.college_name} • {profile.course} ({profile.current_year}, Grad {profile.grad_year})
+                  </p>
+                )}
+              </div>
 
-          {saveMsg && (
-            <div className="p-2.5 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium">
-              {saveMsg}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              College / University Name
-            </label>
-            <input
-              type="text"
-              required
-              value={collegeName}
-              onChange={(e) => setCollegeName(e.target.value)}
-              placeholder="e.g., Delhi Technological University"
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Course / Branch
-            </label>
-            <input
-              type="text"
-              required
-              value={course}
-              onChange={(e) => setCourse(e.target.value)}
-              placeholder="e.g., B.Tech CSE"
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Current Year
-              </label>
-              <select
-                value={currentYear}
-                onChange={(e) => setCurrentYear(e.target.value)}
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#330285]"
-              >
-                <option>1st Year</option>
-                <option>2nd Year</option>
-                <option>3rd Year</option>
-                <option>4th Year</option>
-                <option>Postgraduate</option>
-              </select>
+              {(profile?.verification_status === 'pending' || profile?.is_verified) && (
+                <button
+                  type="button"
+                  onClick={() => setShowForm(!showForm)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#330285] shrink-0 cursor-pointer"
+                >
+                  {showForm ? (
+                    <>
+                      Hide <ChevronUp className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      Edit <ChevronDown className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Graduation Year
-              </label>
-              <input
-                type="number"
-                required
-                min="2020"
-                max="2035"
-                value={gradYear}
-                onChange={(e) => setGradYear(e.target.value)}
-                placeholder="e.g., 2028"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-              />
-            </div>
-          </div>
-
-          {gradYear && Number(gradYear) < currentCalendarYear && (
-            <p className="text-[11px] text-red-600">
-              Note: Graduation year is in the past—alumni accounts cannot post new listings.
-            </p>
-          )}
-
-          {/* College ID Upload */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              College ID Card Photo
-            </label>
-            {idPreview && (
-              <img
-                src={idPreview}
-                alt="College ID Preview"
-                className="w-full h-32 object-cover rounded-xl border border-slate-200 mb-2"
-              />
+            {saveMsg && (
+              <div className="p-2.5 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium">
+                {saveMsg}
+              </div>
             )}
-            <label className="flex items-center justify-center gap-2 py-2.5 px-3 border border-dashed border-[#330285]/40 rounded-xl text-xs font-semibold text-[#330285] bg-[#f3effa]/50 cursor-pointer hover:bg-[#f3effa]">
-              <Upload className="w-4 h-4" />
-              {idPreview ? 'Replace College ID Photo' : 'Upload College ID Photo'}
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleIdFileChange}
-                className="hidden"
-              />
-            </label>
-          </div>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full py-2.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold rounded-xl cursor-pointer"
-          >
-            {saving ? 'Submitting...' : 'Submit for Student Verification'}
-          </button>
-        </form>
+            {showForm && (
+              <form onSubmit={handleSaveVerification} className="space-y-3.5 pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    College / University Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={collegeName}
+                    onChange={(e) => setCollegeName(e.target.value)}
+                    placeholder="e.g., Delhi Technological University"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Course / Branch
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={course}
+                    onChange={(e) => setCourse(e.target.value)}
+                    placeholder="e.g., B.Tech CSE"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Current Year
+                    </label>
+                    <select
+                      value={currentYear}
+                      onChange={(e) => setCurrentYear(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                    >
+                      <option>1st Year</option>
+                      <option>2nd Year</option>
+                      <option>3rd Year</option>
+                      <option>4th Year</option>
+                      <option>Postgraduate</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Graduation Year
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="2020"
+                      max="2035"
+                      value={gradYear}
+                      onChange={(e) => setGradYear(e.target.value)}
+                      placeholder="e.g., 2028"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                    />
+                  </div>
+                </div>
+
+                {gradYear && Number(gradYear) < currentCalendarYear && (
+                  <p className="text-[11px] text-red-600">
+                    Note: Graduation year is in the past—alumni accounts cannot post new listings.
+                  </p>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    College ID Card Photo
+                  </label>
+                  {idPreview && (
+                    <img
+                      src={idPreview}
+                      alt="College ID Preview"
+                      className="w-full h-32 object-cover rounded-xl border border-slate-200 mb-2"
+                    />
+                  )}
+                  <label className="flex items-center justify-center gap-2 py-2.5 px-3 border border-dashed border-[#330285]/40 rounded-xl text-xs font-semibold text-[#330285] bg-[#f3effa]/50 cursor-pointer hover:bg-[#f3effa]">
+                    <Upload className="w-4 h-4" />
+                    {idPreview ? 'Replace College ID Photo' : 'Upload College ID Photo'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleIdFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="w-full py-2.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  {saving ? 'Submitting...' : 'Submit for Student Verification'}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {/* My Posted Listings */}
         <div>
