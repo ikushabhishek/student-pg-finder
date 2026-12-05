@@ -14,8 +14,6 @@ import {
   ShieldAlert,
   CheckCircle2,
   XCircle,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react'
 
 const ADMIN_EMAIL = 'cozygrad.stay@gmail.com'
@@ -35,7 +33,6 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [idPreview, setIdPreview] = useState(null)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
-  const [showForm, setShowForm] = useState(false)
 
   const isAdmin =
     session.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
@@ -60,13 +57,6 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       setCurrentYear(profileData.current_year || '1st Year')
       setGradYear(profileData.grad_year ? String(profileData.grad_year) : '')
       setIdPreview(profileData.student_id_url || null)
-
-      // Expand form only if unverified or rejected
-      const needsAction =
-        !profileData.verification_status ||
-        profileData.verification_status === 'unverified' ||
-        profileData.verification_status === 'rejected'
-      setShowForm(needsAction)
     }
 
     if (listingsData) setMyListings(listingsData)
@@ -138,7 +128,6 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
 
       setSaveMsg('Submitted! Your College ID is now pending review.')
       setIdFile(null)
-      setShowForm(false)
       fetchData()
     } catch (err) {
       setSaveMsg(err.message || 'Could not save details.')
@@ -172,6 +161,11 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
 
   const isAlumni =
     profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
+
+  const canSubmitVerification =
+    !profile?.verification_status ||
+    profile.verification_status === 'unverified' ||
+    profile.verification_status === 'rejected'
 
   return (
     <div className="pb-24">
@@ -294,37 +288,19 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           </div>
         )}
 
-        {/* Academic Details & College ID Verification (Hidden for Admin, Collapsible when Pending/Verified) */}
+        {/* Academic Details & Verification (Hidden for Admin; Read-Only once Pending/Verified) */}
         {!isAdmin && (
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Student Academic Details
-                </h3>
-                {!showForm && profile?.college_name && (
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    {profile.college_name} • {profile.course} ({profile.current_year}, Grad {profile.grad_year})
-                  </p>
-                )}
-              </div>
-
-              {(profile?.verification_status === 'pending' || profile?.is_verified) && (
-                <button
-                  type="button"
-                  onClick={() => setShowForm(!showForm)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#330285] shrink-0 cursor-pointer"
-                >
-                  {showForm ? (
-                    <>
-                      Hide <ChevronUp className="w-3.5 h-3.5" />
-                    </>
-                  ) : (
-                    <>
-                      Edit <ChevronDown className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Student Academic Details
+              </h3>
+              {!canSubmitVerification && profile?.college_name && (
+                <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                  <p><span className="font-semibold">College:</span> {profile.college_name}</p>
+                  <p><span className="font-semibold">Course:</span> {profile.course}</p>
+                  <p><span className="font-semibold">Year:</span> {profile.current_year} (Graduating {profile.grad_year})</p>
+                </div>
               )}
             </div>
 
@@ -334,7 +310,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
               </div>
             )}
 
-            {showForm && (
+            {canSubmitVerification && (
               <form onSubmit={handleSaveVerification} className="space-y-3.5 pt-2 border-t border-slate-100">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
