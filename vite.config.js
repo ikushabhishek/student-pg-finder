@@ -10,8 +10,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Verified Student PG Finder',
-        short_name: 'PG Finder',
+        name: 'CozyGrad',
+        short_name: 'CozyGrad',
         start_url: '/',
         display: 'standalone',
         background_color: '#ffffff',
