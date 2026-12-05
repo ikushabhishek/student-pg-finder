@@ -35,13 +35,13 @@ export default function App() {
 
   const ensureProfile = async (user) => {
     if (!user) return
-    const isVerified = /\.(ac\.in|edu|edu\.in)$/i.test(user.email || '')
     await supabase.from('profiles').upsert(
       {
         id: user.id,
         full_name: user.user_metadata?.full_name || 'CozyGrad Student',
         email: user.email,
-        is_verified: isVerified,
+        is_verified: false,
+        verification_status: 'unverified',
       },
       { onConflict: 'id', ignoreDuplicates: true }
     )
