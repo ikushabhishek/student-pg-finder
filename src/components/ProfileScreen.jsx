@@ -16,6 +16,8 @@ import {
   XCircle,
   Eye,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 
 export default function ProfileScreen({ session, onSelectListing, onGoToPost }) {
@@ -38,6 +40,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [reviewStudent, setReviewStudent] = useState(null)
   const [reviewImageBlobUrl, setReviewImageBlobUrl] = useState(null)
   const [loadingImage, setLoadingImage] = useState(false)
+  const [zoomLevel, setZoomLevel] = useState(1)
 
   const isAdmin = profile?.role === 'admin'
   const currentCalendarYear = new Date().getFullYear()
@@ -169,6 +172,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const openReviewModal = async (student) => {
     setReviewStudent(student)
     setReviewImageBlobUrl(null)
+    setZoomLevel(1)
     setLoadingImage(true)
 
     const blobUrl = await loadPrivateIdBlob(student.student_id_url)
@@ -182,6 +186,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     }
     setReviewStudent(null)
     setReviewImageBlobUrl(null)
+    setZoomLevel(1)
   }
 
   const handleAdminDecision = async (targetUserId, approve) => {
@@ -517,7 +522,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       {reviewStudent && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-xl">
-            <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between">
+            <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between z-10">
               <h3 className="text-sm font-bold text-[#330285]">
                 Student Verification Details
               </h3>
@@ -542,10 +547,42 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
               </div>
 
               <div>
-                <p className="text-xs font-semibold text-slate-800 mb-2">
-                  Uploaded College ID Card
-                </p>
-                <div className="rounded-xl border border-slate-200 bg-slate-100 overflow-hidden min-h-48 flex items-center justify-center">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs font-semibold text-slate-800">
+                    Uploaded College ID Card
+                  </p>
+                  {reviewImageBlobUrl && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setZoomLevel((z) => Math.max(1, z - 0.5))}
+                        disabled={zoomLevel <= 1}
+                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 cursor-pointer"
+                        aria-label="Zoom out"
+                      >
+                        <ZoomOut className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setZoomLevel(1)}
+                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        {Math.round(zoomLevel * 100)}%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setZoomLevel((z) => Math.min(3, z + 0.5))}
+                        disabled={zoomLevel >= 3}
+                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 cursor-pointer"
+                        aria-label="Zoom in"
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-100 overflow-auto max-h-80 min-h-48 flex items-center justify-center">
                   {loadingImage ? (
                     <span className="text-xs text-slate-500">Loading ID securely...</span>
                   ) : reviewImageBlobUrl ? (
@@ -554,7 +591,8 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
                       alt="Student College ID"
                       onContextMenu={(e) => e.preventDefault()}
                       draggable={false}
-                      className="w-full max-h-80 object-contain select-none"
+                      style={{ width: `${zoomLevel * 100}%`, maxWidth: 'none' }}
+                      className="object-contain select-none transition-all duration-150"
                     />
                   ) : (
                     <span className="text-xs text-red-600">Could not load ID image.</span>
