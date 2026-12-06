@@ -4,6 +4,7 @@ import AuthScreen from './components/AuthScreen'
 import BrowseFeed from './components/BrowseFeed'
 import ListingDetails from './components/ListingDetails'
 import PostListing from './components/PostListing'
+import ChatScreen from './components/ChatScreen'
 import SavedShortlist from './components/SavedShortlist'
 import ProfileScreen from './components/ProfileScreen'
 import BottomNav from './components/BottomNav'
@@ -15,6 +16,8 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('home')
   const [selectedListing, setSelectedListing] = useState(null)
+  const [activeChat, setActiveChat] = useState(null)
+  const [unreadCount, setUnreadCount] = useState(0)
 
   // Password reset states
   const [isResettingPassword, setIsResettingPassword] = useState(false)
@@ -47,10 +50,23 @@ export default function App() {
     )
   }
 
+  const fetchUnreadCount = async (userId) => {
+    if (!userId) return
+    const { count } = await supabase
+      .from('messages')
+      .select('*', { count: 'exact', head: true })
+      .eq('receiver_id', userId)
+      .eq('is_read', false)
+    if (typeof count === 'number') setUnreadCount(count)
+  }
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
-      if (session?.user) ensureProfile(session.user)
+      if (session?.user) {
+        ensureProfile(session.user)
+        fetchUnreadCount(session.user.id)
+      }
       setLoading(false)
     })
 
@@ -61,6 +77,7 @@ export default function App() {
       }
       if (session?.user) {
         ensureProfile(session.user)
+        fetchUnreadCount(session.user.id)
       }
     })
 
@@ -102,6 +119,19 @@ export default function App() {
     })
   }
 
+  const handleStartChat = (listing) => {
+    setSelectedListing(null)
+    setActiveTab('chats')
+    setActiveChat({
+      listing: { id: listing.id, title: listing.title, rent: listing.rent },
+      otherUser: {
+        id: listing.user_id,
+        full_name: listing.profiles?.full_name || 'CozyGrad Student',
+        is_verified: listing.profiles?.is_verified || false,
+      },
+    })
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#f7f5fc] text-[#330285] text-sm font-medium">
@@ -126,7 +156,6 @@ export default function App() {
           )}
 
           <form onSubmit={handleUpdatePassword} className="space-y-4">
-            {/* New Password */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 New Password
@@ -153,7 +182,6 @@ export default function App() {
               <PasswordStrength password={newPassword} />
             </div>
 
-            {/* Confirm New Password */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Confirm New Password
@@ -202,9 +230,23 @@ export default function App() {
     return (
       <ListingDetails
         listing={selectedListing}
+        currentUserId={session.user.id}
         isSaved={savedListings.some((item) => item.id === selectedListing.id)}
         onToggleSave={handleToggleSave}
+        onStartChat={handleStartChat}
         onBack={() => setSelectedListing(null)}
+      />
+    )
+  }
+
+  if (activeChat) {
+    return (
+      <ChatScreen
+        session={session}
+        activeChat={activeChat}
+        onSelectChat={setActiveChat}
+        onClearChat={() => setActiveChat(null)}
+        onUnreadChange={setUnreadCount}
       />
     )
   }
@@ -225,6 +267,16 @@ export default function App() {
           session={session}
           onPostSuccess={() => setActiveTab('home')}
           onGoToProfile={() => setActiveTab('profile')}
+        />
+      )}
+
+      {activeTab === 'chats' && (
+        <ChatScreen
+          session={session}
+          activeChat={null}
+          onSelectChat={setActiveChat}
+          onClearChat={() => setActiveChat(null)}
+          onUnreadChange={setUnreadCount}
         />
       )}
 
@@ -249,6 +301,7 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         savedCount={savedListings.length}
+        unreadCount={unreadCount}
       />
     </div>
   )

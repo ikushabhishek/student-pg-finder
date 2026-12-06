@@ -23,7 +23,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
   const [distanceKm, setDistanceKm] = useState('')
   const [gender, setGender] = useState('Boys')
   const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
-  const [whatsapp, setWhatsapp] = useState('')
   const [description, setDescription] = useState('')
   const [imageFile, setImageFile] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
@@ -49,8 +48,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
 
   const isAlumni =
     profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
-  const canPost =
-    isAdmin || (profile?.is_verified === true && !isAlumni)
+  const canPost = isAdmin || (profile?.is_verified === true && !isAlumni)
 
   const toggleTag = (tag) => {
     setSelectedTags((prev) =>
@@ -69,36 +67,26 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
     e.preventDefault()
     setErrorMsg('')
 
-    const cleanDigits = whatsapp.replace(/\D/g, '')
-    if (cleanDigits.length < 10) {
-      setErrorMsg('Please enter a valid 10-digit WhatsApp number.')
+    if (!imageFile) {
+      setErrorMsg('Please upload a room photo before publishing your listing.')
       return
     }
 
     setLoading(true)
 
     try {
-      let publicImageUrl = null
+      const cleanFileName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+      const filePath = `${session.user.id}/${Date.now()}-${cleanFileName}`
 
-      if (imageFile) {
-        const cleanFileName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-        const filePath = `${session.user.id}/${Date.now()}-${cleanFileName}`
+      const { error: uploadError } = await supabase.storage
+        .from('listing-images')
+        .upload(filePath, imageFile)
 
-        const { error: uploadError } = await supabase.storage
-          .from('listing-images')
-          .upload(filePath, imageFile)
+      if (uploadError) throw uploadError
 
-        if (uploadError) throw uploadError
-
-        const { data: urlData } = supabase.storage
-          .from('listing-images')
-          .getPublicUrl(filePath)
-
-        publicImageUrl = urlData.publicUrl
-      }
-
-      const formattedWhatsapp =
-        cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits
+      const { data: urlData } = supabase.storage
+        .from('listing-images')
+        .getPublicUrl(filePath)
 
       const { error: insertError } = await supabase.from('listings').insert({
         user_id: session.user.id,
@@ -108,9 +96,8 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
         distance_km: Number(distanceKm),
         gender,
         tags: selectedTags,
-        whatsapp_number: formattedWhatsapp,
         description: description.trim(),
-        image_url: publicImageUrl,
+        image_url: urlData.publicUrl,
       })
 
       if (insertError) throw insertError
@@ -340,27 +327,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           </div>
         </div>
 
-        {/* WhatsApp Number */}
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-            WhatsApp Number (for student inquiries)
-          </label>
-          <div className="flex items-center bg-white border border-slate-300 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-[#330285]">
-            <span className="px-3 py-2.5 text-sm font-medium text-slate-500 bg-slate-50 border-r border-slate-200">
-              +91
-            </span>
-            <input
-              type="tel"
-              required
-              maxLength={10}
-              value={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.value)}
-              placeholder="9876543210"
-              className="w-full px-3.5 py-2.5 text-sm focus:outline-none"
-            />
-          </div>
-        </div>
-
         {/* Description */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-1.5">
@@ -376,10 +342,10 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           />
         </div>
 
-        {/* Cover Photo Upload */}
+        {/* Cover Photo Upload (Required) */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-            Room Photo (Optional)
+            Room Photo (Required)
           </label>
 
           {imagePreview ? (
@@ -408,7 +374,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
                 Tap to upload a room photo
               </span>
               <span className="text-[11px] text-slate-400 mt-0.5">
-                JPG or PNG works best
+                JPG or PNG required
               </span>
               <input
                 type="file"
