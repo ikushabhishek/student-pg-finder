@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { Upload, X, CheckCircle2, Lock, Clock, ShieldAlert } from 'lucide-react'
+import { Upload, X, CheckCircle2, Lock, Clock, ShieldAlert, MapPin } from 'lucide-react'
 
 const AVAILABLE_TAGS = [
   'Wi-Fi',
@@ -13,6 +13,10 @@ const AVAILABLE_TAGS = [
   '24/7 Water',
 ]
 
+const MAX_FILES = 15
+const MAX_TOTAL_BYTES = 20 * 1024 * 1024 // 20 MB
+const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+
 export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
   const [profile, setProfile] = useState(null)
   const [checkingAccess, setCheckingAccess] = useState(true)
@@ -20,12 +24,13 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
   const [category, setCategory] = useState('PG')
   const [title, setTitle] = useState('')
   const [rent, setRent] = useState('')
+  const [locationName, setLocationName] = useState('')
   const [distanceKm, setDistanceKm] = useState('')
+  const [mapsUrl, setMapsUrl] = useState('')
   const [gender, setGender] = useState('Boys')
   const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
   const [description, setDescription] = useState('')
-  const [imageFile, setImageFile] = useState(null)
-  const [imagePreview, setImagePreview] = useState(null)
+  const [imageFiles, setImageFiles] = useState([]) // [{ file, preview }]
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -50,43 +55,90 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
     profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
   const canPost = isAdmin || (profile?.is_verified === true && !isAlumni)
 
+  const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)
+  const totalMB = (totalBytes / (1024 * 1024)).toFixed(1)
+
   const toggleTag = (tag) => {
     setSelectedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     )
   }
 
-  const handleImageChange = (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setImageFile(file)
-    setImagePreview(URL.createObjectURL(file))
+  const handleImagesChange = (e) => {
+    setErrorMsg('')
+    const picked = Array.from(e.target.files || [])
+    if (picked.length === 0) return
+
+    if (imageFiles.length + picked.length > MAX_FILES) {
+      setErrorMsg(`You can upload a maximum of ${MAX_FILES} photos per listing.`)
+      return
+    }
+
+    for (const file of picked) {
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        setErrorMsg(`"${file.name}" is not supported. Please upload only JPG, PNG, or WebP images.`)
+        return
+      }
+    }
+
+    const newBytes = picked.reduce((sum, f) => sum + f.size, 0)
+    if (totalBytes + newBytes > MAX_TOTAL_BYTES) {
+      setErrorMsg('Total photo size exceeds the 20 MB limit. Please remove or compress some photos.')
+      return
+    }
+
+    const mapped = picked.map((file) => ({
+      file,
+      preview: URL.createObjectURL(file),
+    }))
+    setImageFiles((prev) => [...prev, ...mapped])
+    e.target.value = ''
+  }
+
+  const removeImage = (index) => {
+    setImageFiles((prev) => {
+      const target = prev[index]
+      if (target) URL.revokeObjectURL(target.preview)
+      return prev.filter((_, i) => i !== index)
+    })
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setErrorMsg('')
 
-    if (!imageFile) {
-      setErrorMsg('Please upload a room photo before publishing your listing.')
+    if (imageFiles.length === 0) {
+      setErrorMsg('Please upload at least 1 room photo before publishing.')
+      return
+    }
+
+    if (mapsUrl.trim() && !/^https?:\/\//i.test(mapsUrl.trim())) {
+      setErrorMsg('Google Maps link must start with https:// or http://')
       return
     }
 
     setLoading(true)
 
     try {
-      const cleanFileName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-      const filePath = `${session.user.id}/${Date.now()}-${cleanFileName}`
+      const uploadedUrls = []
 
-      const { error: uploadError } = await supabase.storage
-        .from('listing-images')
-        .upload(filePath, imageFile)
+      for (let i = 0; i < imageFiles.length; i++) {
+        const file = imageFiles[i].file
+        const cleanFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+        const filePath = `${session.user.id}/${Date.now()}-${i}-${cleanFileName}`
 
-      if (uploadError) throw uploadError
+        const { error: uploadError } = await supabase.storage
+          .from('listing-images')
+          .upload(filePath, file)
 
-      const { data: urlData } = supabase.storage
-        .from('listing-images')
-        .getPublicUrl(filePath)
+        if (uploadError) throw uploadError
+
+        const { data: urlData } = supabase.storage
+          .from('listing-images')
+          .getPublicUrl(filePath)
+
+        uploadedUrls.push(urlData.publicUrl)
+      }
 
       const { data: insertedListing, error: insertError } = await supabase
         .from('listings')
@@ -95,11 +147,14 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           title: title.trim(),
           category,
           rent: Number(rent),
+          location_name: locationName.trim(),
           distance_km: Number(distanceKm),
+          maps_url: mapsUrl.trim() || null,
           gender,
           tags: selectedTags,
           description: description.trim(),
-          image_url: urlData.publicUrl,
+          image_url: uploadedUrls[0],
+          images: uploadedUrls,
         })
         .select()
         .single()
@@ -248,7 +303,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Bright Single Room near Main Gate"
+            placeholder="e.g., Bright Single Room in Kamla Nagar"
             className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
           />
         </div>
@@ -284,6 +339,41 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
               className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
             />
           </div>
+        </div>
+
+        {/* Landmark / Area (Distance From) */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+            Area / Landmark (Distance Measured From)
+          </label>
+          <div className="relative">
+            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+            <input
+              type="text"
+              required
+              value={locationName}
+              onChange={(e) => setLocationName(e.target.value)}
+              placeholder="e.g., North Campus Main Gate / Rohini Sector 16"
+              className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+            />
+          </div>
+        </div>
+
+        {/* Google Maps Link */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+            Google Maps Location Link (Optional)
+          </label>
+          <input
+            type="url"
+            value={mapsUrl}
+            onChange={(e) => setMapsUrl(e.target.value)}
+            placeholder="https://maps.app.goo.gl/..."
+            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+          />
+          <p className="text-[11px] text-slate-500 mt-1">
+            Share the Google Maps pin link so students can check the exact route.
+          </p>
         </div>
 
         <div>
@@ -347,43 +437,56 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           />
         </div>
 
+        {/* Multi-Photo Upload (Up to 15 photos, 20 MB total) */}
         <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-            Room Photo (Required)
-          </label>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-sm font-semibold text-slate-800">
+              Room Photos (Required)
+            </label>
+            <span className="text-[11px] font-medium text-slate-500">
+              {imageFiles.length}/{MAX_FILES} • {totalMB}/20 MB
+            </span>
+          </div>
 
-          {imagePreview ? (
-            <div className="relative rounded-2xl overflow-hidden border border-slate-200 h-44 bg-slate-100">
-              <img
-                src={imagePreview}
-                alt="Preview"
-                className="w-full h-full object-cover"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setImageFile(null)
-                  setImagePreview(null)
-                }}
-                className="absolute top-2.5 right-2.5 p-1.5 bg-black/60 text-white rounded-full hover:bg-black/80 cursor-pointer"
-                aria-label="Remove photo"
-              >
-                <X className="w-4 h-4" />
-              </button>
+          {imageFiles.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 mb-3">
+              {imageFiles.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="relative h-24 rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
+                >
+                  <img
+                    src={item.preview}
+                    alt={`Photo ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeImage(idx)}
+                    className="absolute top-1 right-1 p-1 bg-black/70 text-white rounded-full hover:bg-black cursor-pointer"
+                    aria-label="Remove photo"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
             </div>
-          ) : (
-            <label className="flex flex-col items-center justify-center h-32 bg-white border-2 border-dashed border-[#330285]/30 rounded-2xl cursor-pointer hover:bg-[#f3effa]/50 transition">
-              <Upload className="w-6 h-6 text-[#330285] mb-1.5" />
+          )}
+
+          {imageFiles.length < MAX_FILES && (
+            <label className="flex flex-col items-center justify-center h-28 bg-white border-2 border-dashed border-[#330285]/30 rounded-2xl cursor-pointer hover:bg-[#f3effa]/50 transition">
+              <Upload className="w-6 h-6 text-[#330285] mb-1" />
               <span className="text-xs font-semibold text-[#330285]">
-                Tap to upload a room photo
+                Tap to add up to {MAX_FILES} photos
               </span>
               <span className="text-[11px] text-slate-400 mt-0.5">
-                JPG or PNG required
+                JPG, PNG, or WebP • 20 MB total limit
               </span>
               <input
                 type="file"
-                accept="image/*"
-                onChange={handleImageChange}
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImagesChange}
                 className="hidden"
               />
             </label>
@@ -396,7 +499,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           className="w-full py-3.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white font-semibold text-sm rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <CheckCircle2 className="w-4 h-4" />
-          {loading ? 'Publishing Listing...' : 'Publish Listing'}
+          {loading ? 'Uploading & Publishing...' : 'Publish Listing'}
         </button>
       </form>
     </div>
