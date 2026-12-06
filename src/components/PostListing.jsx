@@ -30,7 +30,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
-  const isAdmin = profile?.role === 'admin'
+  const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin'
   const currentCalendarYear = new Date().getFullYear()
 
   useEffect(() => {
