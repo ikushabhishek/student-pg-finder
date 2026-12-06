@@ -9,6 +9,7 @@ import {
   User,
   Check,
   CheckCheck,
+  Home,
 } from 'lucide-react'
 
 export default function ChatScreen({
@@ -72,23 +73,16 @@ export default function ChatScreen({
     }
   }, [myId])
 
-  const getThreadKey = (listingId, listingTitle, otherUserId) =>
-    `${listingId || listingTitle || 'deleted'}_${otherUserId}`
-
   useEffect(() => {
     if (!activeChat) return
 
-    const activeKey = getThreadKey(
-      activeChat.listing?.id,
-      activeChat.listing?.title,
-      activeChat.otherUser.id
-    )
-
     const unreadIds = messages
-      .filter((m) => {
-        const msgKey = getThreadKey(m.listing_id, m.listing_title, m.sender_id)
-        return msgKey === activeKey && m.receiver_id === myId && !m.is_read
-      })
+      .filter(
+        (m) =>
+          m.sender_id === activeChat.otherUser.id &&
+          m.receiver_id === myId &&
+          !m.is_read
+      )
       .map((m) => m.id)
 
     if (unreadIds.length > 0) {
@@ -102,46 +96,19 @@ export default function ChatScreen({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [activeChat, messages.length])
 
-  const handleSend = async (e) => {
-    e.preventDefault()
-    if (!text.trim() || !activeChat || sending) return
-
-    setSending(true)
-    const content = text.trim()
-    setText('')
-
-    const { error } = await supabase.from('messages').insert({
-      listing_id: activeChat.listing?.id || null,
-      listing_title: activeChat.listing?.title || 'Deleted Listing',
-      sender_id: myId,
-      receiver_id: activeChat.otherUser.id,
-      content,
-    })
-
-    if (!error) {
-      await fetchMessages()
-    } else {
-      setText(content)
-    }
-    setSending(false)
-  }
-
-  // Group messages into Inbox conversations (preserving deleted-listing threads)
+  // Group strictly by otherUser.id (one unified chat per student)
   const conversationsMap = new Map()
   messages.forEach((msg) => {
     const otherUser = msg.sender_id === myId ? msg.receiver : msg.sender
     if (!otherUser) return
 
-    const title = msg.listing?.title || msg.listing_title || 'Deleted Listing'
-    const key = getThreadKey(msg.listing_id, title, otherUser.id)
-    const existing = conversationsMap.get(key)
+    const existing = conversationsMap.get(otherUser.id)
     const isUnread = msg.receiver_id === myId && !msg.is_read
 
-    conversationsMap.set(key, {
-      key,
-      listing: msg.listing || { id: null, title, rent: null, isDeleted: true },
+    conversationsMap.set(otherUser.id, {
       otherUser,
       lastMessage: msg,
+      lastTitle: msg.listing?.title || msg.listing_title || 'Listing Inquiry',
       unreadCount: (existing?.unreadCount || 0) + (isUnread ? 1 : 0),
     })
   })
@@ -152,17 +119,46 @@ export default function ChatScreen({
   )
 
   if (activeChat) {
-    const activeKey = getThreadKey(
-      activeChat.listing?.id,
-      activeChat.listing?.title,
-      activeChat.otherUser.id
+    const threadMessages = messages.filter(
+      (m) =>
+        (m.sender_id === myId && m.receiver_id === activeChat.otherUser.id) ||
+        (m.sender_id === activeChat.otherUser.id && m.receiver_id === myId)
     )
 
-    const threadMessages = messages.filter((m) => {
-      const otherId = m.sender_id === myId ? m.receiver_id : m.sender_id
-      const title = m.listing?.title || m.listing_title || 'Deleted Listing'
-      return getThreadKey(m.listing_id, title, otherId) === activeKey
-    })
+    const lastMsgInThread = threadMessages[threadMessages.length - 1]
+    const currentListingContext = activeChat.listing || (lastMsgInThread
+      ? {
+          id: lastMsgInThread.listing_id,
+          title:
+            lastMsgInThread.listing?.title ||
+            lastMsgInThread.listing_title ||
+            'Listing Inquiry',
+        }
+      : null)
+
+    const handleSend = async (e) => {
+      e.preventDefault()
+      if (!text.trim() || sending) return
+
+      setSending(true)
+      const content = text.trim()
+      setText('')
+
+      const { error } = await supabase.from('messages').insert({
+        listing_id: currentListingContext?.id || null,
+        listing_title: currentListingContext?.title || 'General Inquiry',
+        sender_id: myId,
+        receiver_id: activeChat.otherUser.id,
+        content,
+      })
+
+      if (!error) {
+        await fetchMessages()
+      } else {
+        setText(content)
+      }
+      setSending(false)
+    }
 
     return (
       <div className="min-h-screen bg-[#f7f5fc] flex flex-col">
@@ -186,11 +182,8 @@ export default function ChatScreen({
                     <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                   )}
                 </div>
-                <p className="text-[11px] text-[#330285] font-medium truncate">
-                  {activeChat.listing?.title}
-                  {activeChat.listing?.rent
-                    ? ` (₹${activeChat.listing.rent.toLocaleString('en-IN')}/mo)`
-                    : ' (Listing removed)'}
+                <p className="text-[11px] text-slate-500">
+                  {activeChat.otherUser.is_verified ? 'Verified Student' : 'Student Member'}
                 </p>
               </div>
             </div>
@@ -206,7 +199,7 @@ export default function ChatScreen({
           </div>
         </header>
 
-        <div className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-2.5 overflow-y-auto pb-24">
+        <div className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-2.5 overflow-y-auto pb-32">
           {threadMessages.length === 0 ? (
             <div className="text-center py-12">
               <MessageCircle className="w-10 h-10 text-[#330285]/30 mx-auto mb-2" />
@@ -215,45 +208,62 @@ export default function ChatScreen({
               </p>
             </div>
           ) : (
-            threadMessages.map((msg) => {
+            threadMessages.map((msg, idx) => {
               const isMine = msg.sender_id === myId
+              const msgTitle =
+                msg.listing?.title || msg.listing_title || 'Listing Inquiry'
+              const prevMsg = idx > 0 ? threadMessages[idx - 1] : null
+              const prevTitle = prevMsg
+                ? prevMsg.listing?.title || prevMsg.listing_title || 'Listing Inquiry'
+                : null
+              const showDivider = msgTitle !== prevTitle
+
               const time = new Date(msg.created_at).toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
               })
+
               return (
-                <div
-                  key={msg.id}
-                  className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-[78%] px-3.5 py-2.5 rounded-2xl text-sm shadow-xs ${
-                      isMine
-                        ? 'bg-[#330285] text-white rounded-br-sm'
-                        : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
-                    }`}
-                  >
-                    <p className="leading-snug whitespace-pre-wrap break-words">
-                      {msg.content}
-                    </p>
+                <div key={msg.id}>
+                  {showDivider && (
+                    <div className="flex justify-center my-3">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f3effa] text-[#330285] text-[11px] font-semibold border border-[#330285]/15">
+                        <Home className="w-3 h-3 shrink-0" />
+                        Regarding: {msgTitle}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                     <div
-                      className={`flex items-center justify-end gap-1 text-[10px] mt-1 ${
-                        isMine ? 'text-white/75' : 'text-slate-400'
+                      className={`max-w-[78%] px-3.5 py-2.5 rounded-2xl text-sm shadow-xs ${
+                        isMine
+                          ? 'bg-[#330285] text-white rounded-br-sm'
+                          : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                       }`}
                     >
-                      <span>{time}</span>
-                      {isMine &&
-                        (msg.is_read ? (
-                          <CheckCheck
-                            className="w-3.5 h-3.5 text-sky-300"
-                            aria-label="Read"
-                          />
-                        ) : (
-                          <Check
-                            className="w-3.5 h-3.5 text-white/70"
-                            aria-label="Delivered"
-                          />
-                        ))}
+                      <p className="leading-snug whitespace-pre-wrap break-words">
+                        {msg.content}
+                      </p>
+                      <div
+                        className={`flex items-center justify-end gap-1 text-[10px] mt-1 ${
+                          isMine ? 'text-white/75' : 'text-slate-400'
+                        }`}
+                      >
+                        <span>{time}</span>
+                        {isMine &&
+                          (msg.is_read ? (
+                            <CheckCheck
+                              className="w-3.5 h-3.5 text-sky-300"
+                              aria-label="Read"
+                            />
+                          ) : (
+                            <Check
+                              className="w-3.5 h-3.5 text-white/70"
+                              aria-label="Delivered"
+                            />
+                          ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -263,28 +273,38 @@ export default function ChatScreen({
           <div ref={bottomRef} />
         </div>
 
-        <form
-          onSubmit={handleSend}
-          className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-3 z-30"
-        >
-          <div className="max-w-md mx-auto flex gap-2">
-            <input
-              type="text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Write a message..."
-              className="flex-1 px-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-            />
-            <button
-              type="submit"
-              disabled={sending || !text.trim()}
-              className="px-4 py-2.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/50 text-white rounded-xl inline-flex items-center justify-center cursor-pointer"
-              aria-label="Send message"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          </div>
-        </form>
+        {/* Context Banner + Input Bar */}
+        <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30">
+          {activeChat.listing?.title && (
+            <div className="bg-[#f3effa] px-4 py-1.5 text-center border-b border-[#330285]/10">
+              <p className="text-[11px] font-semibold text-[#330285] truncate max-w-md mx-auto">
+                Messaging about: {activeChat.listing.title}
+                {activeChat.listing.rent
+                  ? ` (₹${activeChat.listing.rent.toLocaleString('en-IN')}/mo)`
+                  : ''}
+              </p>
+            </div>
+          )}
+          <form onSubmit={handleSend} className="p-3">
+            <div className="max-w-md mx-auto flex gap-2">
+              <input
+                type="text"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Write a message..."
+                className="flex-1 px-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+              />
+              <button
+                type="submit"
+                disabled={sending || !text.trim()}
+                className="px-4 py-2.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/50 text-white rounded-xl inline-flex items-center justify-center cursor-pointer"
+                aria-label="Send message"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     )
   }
@@ -325,10 +345,10 @@ export default function ChatScreen({
           <div className="space-y-2.5">
             {conversations.map((conv) => (
               <div
-                key={conv.key}
+                key={conv.otherUser.id}
                 onClick={() =>
                   onSelectChat({
-                    listing: conv.listing,
+                    listing: null,
                     otherUser: conv.otherUser,
                   })
                 }
@@ -356,8 +376,7 @@ export default function ChatScreen({
                   </div>
 
                   <p className="text-[11px] font-semibold text-[#330285] truncate">
-                    {conv.listing.title}
-                    {conv.listing.isDeleted ? ' (Removed)' : ''}
+                    Latest: {conv.lastTitle}
                   </p>
                   <p className="text-xs text-slate-500 truncate mt-0.5">
                     {conv.lastMessage.sender_id === myId ? 'You: ' : ''}

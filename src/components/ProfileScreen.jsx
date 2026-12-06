@@ -21,6 +21,8 @@ import {
   UserPlus,
   UserMinus,
   Shield,
+  ClipboardList,
+  Search,
 } from 'lucide-react'
 
 export default function ProfileScreen({ session, onSelectListing, onGoToPost }) {
@@ -28,7 +30,6 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [myListings, setMyListings] = useState([])
   const [pendingProfiles, setPendingProfiles] = useState([])
   const [adminList, setAdminList] = useState([])
-  const [activityLogs, setActivityLogs] = useState([])
   const [loading, setLoading] = useState(true)
 
   // Academic form states
@@ -51,6 +52,16 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [newAdminEmail, setNewAdminEmail] = useState('')
   const [adminActionMsg, setAdminActionMsg] = useState('')
   const [promotingAdmin, setPromotingAdmin] = useState(false)
+
+  // Super Admin Paginated Activity Logs Modal states
+  const [showLogsModal, setShowLogsModal] = useState(false)
+  const [activityLogs, setActivityLogs] = useState([])
+  const [logsLoading, setLogsLoading] = useState(false)
+  const [logsFilter, setLogsFilter] = useState('all')
+  const [logsSearch, setLogsSearch] = useState('')
+  const [hasMoreLogs, setHasMoreLogs] = useState(false)
+
+  const LOGS_PAGE_SIZE = 20
 
   const isSuperAdmin = profile?.role === 'super_admin'
   const isAdmin = profile?.role === 'admin' || isSuperAdmin
@@ -115,20 +126,12 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     }
 
     if (role === 'super_admin') {
-      const [{ data: adminsData }, { data: logsData }] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('*')
-          .eq('role', 'admin')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('activity_logs')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(30),
-      ])
+      const { data: adminsData } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('role', 'admin')
+        .order('created_at', { ascending: false })
       if (adminsData) setAdminList(adminsData)
-      if (logsData) setActivityLogs(logsData)
     }
 
     setLoading(false)
@@ -137,6 +140,38 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   useEffect(() => {
     fetchData()
   }, [session.user.id])
+
+  const fetchLogs = async (reset = true, filterOverride = logsFilter, searchOverride = logsSearch) => {
+    setLogsLoading(true)
+    const offset = reset ? 0 : activityLogs.length
+
+    let query = supabase
+      .from('activity_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .range(offset, offset + LOGS_PAGE_SIZE - 1)
+
+    if (filterOverride !== 'all') {
+      query = query.eq('action', filterOverride)
+    }
+
+    if (searchOverride.trim()) {
+      const q = searchOverride.trim()
+      query = query.or(`listing_title.ilike.%${q}%,user_email.ilike.%${q}%`)
+    }
+
+    const { data, error } = await query
+    if (!error && data) {
+      setActivityLogs((prev) => (reset ? data : [...prev, ...data]))
+      setHasMoreLogs(data.length === LOGS_PAGE_SIZE)
+    }
+    setLogsLoading(false)
+  }
+
+  const openLogsModal = () => {
+    setShowLogsModal(true)
+    fetchLogs(true, logsFilter, logsSearch)
+  }
 
   const handleIdFileChange = (e) => {
     const file = e.target.files?.[0]
@@ -294,20 +329,13 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     const { error } = await supabase.from('listings').delete().eq('id', item.id)
     if (!error) {
       setMyListings((prev) => prev.filter((l) => l.id !== item.id))
-      const { data: newLog } = await supabase
-        .from('activity_logs')
-        .insert({
-          user_id: session.user.id,
-          user_email: session.user.email,
-          action: 'deleted',
-          listing_id: item.id,
-          listing_title: item.title,
-        })
-        .select()
-        .single()
-      if (newLog && isSuperAdmin) {
-        setActivityLogs((prev) => [newLog, ...prev])
-      }
+      await supabase.from('activity_logs').insert({
+        user_id: session.user.id,
+        user_email: session.user.email,
+        action: 'deleted',
+        listing_id: item.id,
+        listing_title: item.title,
+      })
     }
   }
 
@@ -430,17 +458,27 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           </div>
         )}
 
-        {/* Super Admin Only: Manage Admins & Activity Logs */}
+        {/* Super Admin Only: Manage Admins & Activity Logs Button */}
         {isSuperAdmin && (
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <UserPlus className="w-4 h-4 text-[#330285]" />
-                Super Admin: Manage Admins
-              </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Add or remove Admins who can verify student IDs.
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <UserPlus className="w-4 h-4 text-[#330285]" />
+                  Super Admin Controls
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Manage admins and audit listing history.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openLogsModal}
+                className="px-3 py-1.5 bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <ClipboardList className="w-3.5 h-3.5" />
+                View Logs
+              </button>
             </div>
 
             {adminActionMsg && (
@@ -494,45 +532,6 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
                         <UserMinus className="w-3.5 h-3.5" />
                         Remove
                       </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 space-y-2">
-              <p className="text-xs font-semibold text-slate-700">
-                Listing Activity Logs ({activityLogs.length})
-              </p>
-              {activityLogs.length === 0 ? (
-                <p className="text-xs text-slate-500">No listing activity recorded yet.</p>
-              ) : (
-                <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                  {activityLogs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-slate-900 truncate">
-                          {log.listing_title}
-                        </p>
-                        <p className="text-slate-500 truncate">{log.user_email}</p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-semibold uppercase text-[10px] ${
-                            log.action === 'published'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-red-50 text-red-700'
-                          }`}
-                        >
-                          {log.action}
-                        </span>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {new Date(log.created_at).toLocaleDateString()}
-                        </p>
-                      </div>
                     </div>
                   ))}
                 </div>
@@ -829,6 +828,111 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
                   <XCircle className="w-4 h-4" /> Reject
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Paginated Activity Logs Modal */}
+      {showLogsModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#330285]">
+                Listing Activity Logs
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowLogsModal(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close logs"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-slate-100 space-y-2.5 bg-slate-50">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={logsSearch}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setLogsSearch(val)
+                    fetchLogs(true, logsFilter, val)
+                  }}
+                  placeholder="Search by listing title or user email..."
+                  className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                {['all', 'published', 'deleted'].map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => {
+                      setLogsFilter(f)
+                      fetchLogs(true, f, logsSearch)
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold capitalize cursor-pointer ${
+                      logsFilter === f
+                        ? 'bg-[#330285] text-white'
+                        : 'bg-white text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {activityLogs.length === 0 && !logsLoading ? (
+                <p className="text-xs text-slate-500 text-center py-8">
+                  No matching activity logs found.
+                </p>
+              ) : (
+                activityLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 truncate">
+                        {log.listing_title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">{log.user_email}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-semibold uppercase text-[10px] ${
+                          log.action === 'published'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-red-50 text-red-700'
+                        }`}
+                      >
+                        {log.action}
+                      </span>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        {new Date(log.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                ))
+              )}
+
+              {hasMoreLogs && (
+                <button
+                  type="button"
+                  onClick={() => fetchLogs(false, logsFilter, logsSearch)}
+                  disabled={logsLoading}
+                  className="w-full py-2 mt-2 bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  {logsLoading ? 'Loading...' : 'Load More Logs'}
+                </button>
+              )}
             </div>
           </div>
         </div>
