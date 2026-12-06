@@ -88,19 +88,31 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
         .from('listing-images')
         .getPublicUrl(filePath)
 
-      const { error: insertError } = await supabase.from('listings').insert({
-        user_id: session.user.id,
-        title: title.trim(),
-        category,
-        rent: Number(rent),
-        distance_km: Number(distanceKm),
-        gender,
-        tags: selectedTags,
-        description: description.trim(),
-        image_url: urlData.publicUrl,
-      })
+      const { data: insertedListing, error: insertError } = await supabase
+        .from('listings')
+        .insert({
+          user_id: session.user.id,
+          title: title.trim(),
+          category,
+          rent: Number(rent),
+          distance_km: Number(distanceKm),
+          gender,
+          tags: selectedTags,
+          description: description.trim(),
+          image_url: urlData.publicUrl,
+        })
+        .select()
+        .single()
 
       if (insertError) throw insertError
+
+      await supabase.from('activity_logs').insert({
+        user_id: session.user.id,
+        user_email: session.user.email,
+        action: 'published',
+        listing_id: insertedListing.id,
+        listing_title: insertedListing.title,
+      })
 
       onPostSuccess()
     } catch (err) {
@@ -186,7 +198,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
 
   return (
     <div className="pb-24">
-      {/* Header */}
       <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
         <div className="max-w-md mx-auto">
           <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
@@ -203,7 +214,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           </div>
         )}
 
-        {/* Listing Type */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-2">
             What are you posting?
@@ -229,7 +239,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           </div>
         </div>
 
-        {/* Title */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-1.5">
             Listing Title
@@ -244,7 +253,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           />
         </div>
 
-        {/* Rent & Distance */}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-sm font-semibold text-slate-800 mb-1.5">
@@ -278,7 +286,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           </div>
         </div>
 
-        {/* Gender Preference */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-2">
             Preferred For
@@ -301,7 +308,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           </div>
         </div>
 
-        {/* Amenity & Lifestyle Tags */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-2">
             Amenities & Lifestyle Tags
@@ -327,7 +333,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           </div>
         </div>
 
-        {/* Description */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-1.5">
             Room & Rent Details
@@ -342,7 +347,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           />
         </div>
 
-        {/* Cover Photo Upload (Required) */}
         <div>
           <label className="block text-sm font-semibold text-slate-800 mb-1.5">
             Room Photo (Required)
@@ -386,7 +390,6 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
           )}
         </div>
 
-        {/* Submit */}
         <button
           type="submit"
           disabled={loading}

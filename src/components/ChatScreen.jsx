@@ -7,6 +7,8 @@ import {
   BadgeCheck,
   RefreshCw,
   User,
+  Check,
+  CheckCheck,
 } from 'lucide-react'
 
 export default function ChatScreen({
@@ -70,17 +72,23 @@ export default function ChatScreen({
     }
   }, [myId])
 
+  const getThreadKey = (listingId, listingTitle, otherUserId) =>
+    `${listingId || listingTitle || 'deleted'}_${otherUserId}`
+
   useEffect(() => {
     if (!activeChat) return
 
+    const activeKey = getThreadKey(
+      activeChat.listing?.id,
+      activeChat.listing?.title,
+      activeChat.otherUser.id
+    )
+
     const unreadIds = messages
-      .filter(
-        (m) =>
-          m.listing_id === activeChat.listing.id &&
-          m.sender_id === activeChat.otherUser.id &&
-          m.receiver_id === myId &&
-          !m.is_read
-      )
+      .filter((m) => {
+        const msgKey = getThreadKey(m.listing_id, m.listing_title, m.sender_id)
+        return msgKey === activeKey && m.receiver_id === myId && !m.is_read
+      })
       .map((m) => m.id)
 
     if (unreadIds.length > 0) {
@@ -103,7 +111,8 @@ export default function ChatScreen({
     setText('')
 
     const { error } = await supabase.from('messages').insert({
-      listing_id: activeChat.listing.id,
+      listing_id: activeChat.listing?.id || null,
+      listing_title: activeChat.listing?.title || 'Deleted Listing',
       sender_id: myId,
       receiver_id: activeChat.otherUser.id,
       content,
@@ -117,18 +126,20 @@ export default function ChatScreen({
     setSending(false)
   }
 
+  // Group messages into Inbox conversations (preserving deleted-listing threads)
   const conversationsMap = new Map()
   messages.forEach((msg) => {
     const otherUser = msg.sender_id === myId ? msg.receiver : msg.sender
-    if (!otherUser || !msg.listing) return
+    if (!otherUser) return
 
-    const key = `${msg.listing_id}_${otherUser.id}`
+    const title = msg.listing?.title || msg.listing_title || 'Deleted Listing'
+    const key = getThreadKey(msg.listing_id, title, otherUser.id)
     const existing = conversationsMap.get(key)
     const isUnread = msg.receiver_id === myId && !msg.is_read
 
     conversationsMap.set(key, {
       key,
-      listing: msg.listing,
+      listing: msg.listing || { id: null, title, rent: null, isDeleted: true },
       otherUser,
       lastMessage: msg,
       unreadCount: (existing?.unreadCount || 0) + (isUnread ? 1 : 0),
@@ -141,12 +152,17 @@ export default function ChatScreen({
   )
 
   if (activeChat) {
-    const threadMessages = messages.filter(
-      (m) =>
-        m.listing_id === activeChat.listing.id &&
-        ((m.sender_id === myId && m.receiver_id === activeChat.otherUser.id) ||
-          (m.sender_id === activeChat.otherUser.id && m.receiver_id === myId))
+    const activeKey = getThreadKey(
+      activeChat.listing?.id,
+      activeChat.listing?.title,
+      activeChat.otherUser.id
     )
+
+    const threadMessages = messages.filter((m) => {
+      const otherId = m.sender_id === myId ? m.receiver_id : m.sender_id
+      const title = m.listing?.title || m.listing_title || 'Deleted Listing'
+      return getThreadKey(m.listing_id, title, otherId) === activeKey
+    })
 
     return (
       <div className="min-h-screen bg-[#f7f5fc] flex flex-col">
@@ -171,7 +187,10 @@ export default function ChatScreen({
                   )}
                 </div>
                 <p className="text-[11px] text-[#330285] font-medium truncate">
-                  {activeChat.listing.title} (₹{activeChat.listing.rent?.toLocaleString('en-IN')}/mo)
+                  {activeChat.listing?.title}
+                  {activeChat.listing?.rent
+                    ? ` (₹${activeChat.listing.rent.toLocaleString('en-IN')}/mo)`
+                    : ' (Listing removed)'}
                 </p>
               </div>
             </div>
@@ -217,13 +236,25 @@ export default function ChatScreen({
                     <p className="leading-snug whitespace-pre-wrap break-words">
                       {msg.content}
                     </p>
-                    <p
-                      className={`text-[10px] mt-1 text-right ${
-                        isMine ? 'text-white/70' : 'text-slate-400'
+                    <div
+                      className={`flex items-center justify-end gap-1 text-[10px] mt-1 ${
+                        isMine ? 'text-white/75' : 'text-slate-400'
                       }`}
                     >
-                      {time}
-                    </p>
+                      <span>{time}</span>
+                      {isMine &&
+                        (msg.is_read ? (
+                          <CheckCheck
+                            className="w-3.5 h-3.5 text-sky-300"
+                            aria-label="Read"
+                          />
+                        ) : (
+                          <Check
+                            className="w-3.5 h-3.5 text-white/70"
+                            aria-label="Delivered"
+                          />
+                        ))}
+                    </div>
                   </div>
                 </div>
               )
@@ -326,6 +357,7 @@ export default function ChatScreen({
 
                   <p className="text-[11px] font-semibold text-[#330285] truncate">
                     {conv.listing.title}
+                    {conv.listing.isDeleted ? ' (Removed)' : ''}
                   </p>
                   <p className="text-xs text-slate-500 truncate mt-0.5">
                     {conv.lastMessage.sender_id === myId ? 'You: ' : ''}
