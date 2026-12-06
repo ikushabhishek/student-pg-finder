@@ -18,6 +18,7 @@ export default function App() {
   const [selectedListing, setSelectedListing] = useState(null)
   const [activeChat, setActiveChat] = useState(null)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [savedListings, setSavedListings] = useState([])
 
   // Password reset states
   const [isResettingPassword, setIsResettingPassword] = useState(false)
@@ -26,15 +27,6 @@ export default function App() {
   const [showNewPass, setShowNewPass] = useState(false)
   const [showConfirmPass, setShowConfirmPass] = useState(false)
   const [resetMsg, setResetMsg] = useState('')
-
-  const [savedListings, setSavedListings] = useState(() => {
-    try {
-      const saved = localStorage.getItem('cozygrad_saved')
-      return saved ? JSON.parse(saved) : []
-    } catch {
-      return []
-    }
-  })
 
   const ensureProfile = async (user) => {
     if (!user) return
@@ -60,12 +52,43 @@ export default function App() {
     if (typeof count === 'number') setUnreadCount(count)
   }
 
+  const fetchSavedListings = async (userId) => {
+    if (!userId) {
+      setSavedListings([])
+      return
+    }
+
+    const cacheKey = `cozygrad_saved_${userId}`
+
+    // Load per-user offline cache first
+    try {
+      const cached = localStorage.getItem(cacheKey)
+      setSavedListings(cached ? JSON.parse(cached) : [])
+    } catch {
+      setSavedListings([])
+    }
+
+    // Sync live from Supabase
+    const { data, error } = await supabase
+      .from('saved_listings')
+      .select('listing_id, listings(*, profiles(full_name, is_verified))')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+
+    if (!error && data) {
+      const synced = data.map((row) => row.listings).filter(Boolean)
+      setSavedListings(synced)
+      localStorage.setItem(cacheKey, JSON.stringify(synced))
+    }
+  }
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
       if (session?.user) {
         ensureProfile(session.user)
         fetchUnreadCount(session.user.id)
+        fetchSavedListings(session.user.id)
       }
       setLoading(false)
     })
@@ -78,6 +101,12 @@ export default function App() {
       if (session?.user) {
         ensureProfile(session.user)
         fetchUnreadCount(session.user.id)
+        fetchSavedListings(session.user.id)
+      } else {
+        setSavedListings([])
+        setUnreadCount(0)
+        setActiveChat(null)
+        setSelectedListing(null)
       }
     })
 
@@ -108,15 +137,30 @@ export default function App() {
     }
   }
 
-  const handleToggleSave = (listing) => {
-    setSavedListings((prev) => {
-      const exists = prev.some((item) => item.id === listing.id)
-      const updated = exists
-        ? prev.filter((item) => item.id !== listing.id)
-        : [listing, ...prev]
-      localStorage.setItem('cozygrad_saved', JSON.stringify(updated))
-      return updated
-    })
+  const handleToggleSave = async (listing) => {
+    if (!session?.user) return
+    const userId = session.user.id
+    const cacheKey = `cozygrad_saved_${userId}`
+    const exists = savedListings.some((item) => item.id === listing.id)
+
+    const updated = exists
+      ? savedListings.filter((item) => item.id !== listing.id)
+      : [listing, ...savedListings]
+
+    setSavedListings(updated)
+    localStorage.setItem(cacheKey, JSON.stringify(updated))
+
+    if (exists) {
+      await supabase
+        .from('saved_listings')
+        .delete()
+        .eq('user_id', userId)
+        .eq('listing_id', listing.id)
+    } else {
+      await supabase
+        .from('saved_listings')
+        .upsert({ user_id: userId, listing_id: listing.id })
+    }
   }
 
   const handleStartChat = (listing) => {
