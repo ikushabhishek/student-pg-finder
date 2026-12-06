@@ -3,505 +3,528 @@ import { supabase } from '../supabaseClient'
 import { Upload, X, CheckCircle2, Lock, Clock, ShieldAlert, MapPin } from 'lucide-react'
 
 const AVAILABLE_TAGS = [
-  'Wi-Fi',
-  'AC',
-  'Veg Food',
-  'Attached Bath',
-  'Laundry',
-  'Non-Smoker',
-  'Early Bird',
-  '24/7 Water',
+    'Wi-Fi',
+    'AC',
+    'Veg Food',
+    'Attached Bath',
+    'Laundry',
+    'Non-Smoker',
+    'Early Bird',
+    '24/7 Water',
 ]
 
 const MAX_FILES = 15
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024 // 20 MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
-
-export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
-  const [profile, setProfile] = useState(null)
-  const [checkingAccess, setCheckingAccess] = useState(true)
-
-  const [category, setCategory] = useState('PG')
-  const [title, setTitle] = useState('')
-  const [rent, setRent] = useState('')
-  const [locationName, setLocationName] = useState('')
-  const [distanceKm, setDistanceKm] = useState('')
-  const [mapsUrl, setMapsUrl] = useState('')
-  const [gender, setGender] = useState('Boys')
-  const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
-  const [description, setDescription] = useState('')
-  const [imageFiles, setImageFiles] = useState([]) // [{ file, preview }]
-  const [loading, setLoading] = useState(false)
-  const [errorMsg, setErrorMsg] = useState('')
-
-  const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin'
-  const currentCalendarYear = new Date().getFullYear()
-
-  useEffect(() => {
-    const fetchProfile = async () => {
-      setCheckingAccess(true)
-      const { data } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .single()
-      if (data) setProfile(data)
-      setCheckingAccess(false)
-    }
-    fetchProfile()
-  }, [session.user.id])
-
-  const isAlumni =
-    profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
-  const canPost = isAdmin || (profile?.is_verified === true && !isAlumni)
-
-  const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)
-  const totalMB = (totalBytes / (1024 * 1024)).toFixed(1)
-
-  const toggleTag = (tag) => {
-    setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    )
-  }
-
-  const handleImagesChange = (e) => {
-    setErrorMsg('')
-    const picked = Array.from(e.target.files || [])
-    if (picked.length === 0) return
-
-    if (imageFiles.length + picked.length > MAX_FILES) {
-      setErrorMsg(`You can upload a maximum of ${MAX_FILES} photos per listing.`)
-      return
-    }
-
-    for (const file of picked) {
-      if (!ALLOWED_TYPES.includes(file.type)) {
-        setErrorMsg(`"${file.name}" is not supported. Please upload only JPG, PNG, or WebP images.`)
-        return
-      }
-    }
-
-    const newBytes = picked.reduce((sum, f) => sum + f.size, 0)
-    if (totalBytes + newBytes > MAX_TOTAL_BYTES) {
-      setErrorMsg('Total photo size exceeds the 20 MB limit. Please remove or compress some photos.')
-      return
-    }
-
-    const mapped = picked.map((file) => ({
-      file,
-      preview: URL.createObjectURL(file),
-    }))
-    setImageFiles((prev) => [...prev, ...mapped])
-    e.target.value = ''
-  }
-
-  const removeImage = (index) => {
-    setImageFiles((prev) => {
-      const target = prev[index]
-      if (target) URL.revokeObjectURL(target.preview)
-      return prev.filter((_, i) => i !== index)
+const compressImage = (file) =>
+    new Promise((resolve) => {
+        const img = new Image()
+        img.src = URL.createObjectURL(file)
+        img.onload = () => {
+            const maxWidth = 1280
+            const scale = img.width > maxWidth ? maxWidth / img.width : 1
+            const canvas = document.createElement('canvas')
+            canvas.width = img.width * scale
+            canvas.height = img.height * scale
+            const ctx = canvas.getContext('2d')
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+            URL.revokeObjectURL(img.src)
+            canvas.toBlob(
+                (blob) => {
+                    const compressed = new File(
+                        [blob],
+                        file.name.replace(/\.[^.]+$/, '.jpg'),
+                        { type: 'image/jpeg' }
+                    )
+                    resolve(compressed)
+                },
+                'image/jpeg',
+                0.8
+            )
+        }
     })
-  }
+export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
+    const [profile, setProfile] = useState(null)
+    const [checkingAccess, setCheckingAccess] = useState(true)
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    setErrorMsg('')
+    const [category, setCategory] = useState('PG')
+    const [title, setTitle] = useState('')
+    const [rent, setRent] = useState('')
+    const [locationName, setLocationName] = useState('')
+    const [distanceKm, setDistanceKm] = useState('')
+    const [mapsUrl, setMapsUrl] = useState('')
+    const [gender, setGender] = useState('Boys')
+    const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
+    const [description, setDescription] = useState('')
+    const [imageFiles, setImageFiles] = useState([]) // [{ file, preview }]
+    const [loading, setLoading] = useState(false)
+    const [errorMsg, setErrorMsg] = useState('')
 
-    if (imageFiles.length === 0) {
-      setErrorMsg('Please upload at least 1 room photo before publishing.')
-      return
+    const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin'
+    const currentCalendarYear = new Date().getFullYear()
+
+    useEffect(() => {
+        const fetchProfile = async () => {
+            setCheckingAccess(true)
+            const { data } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('id', session.user.id)
+                .single()
+            if (data) setProfile(data)
+            setCheckingAccess(false)
+        }
+        fetchProfile()
+    }, [session.user.id])
+
+    const isAlumni =
+        profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
+    const canPost = isAdmin || (profile?.is_verified === true && !isAlumni)
+
+    const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)
+    const totalMB = (totalBytes / (1024 * 1024)).toFixed(1)
+
+    const toggleTag = (tag) => {
+        setSelectedTags((prev) =>
+            prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+        )
     }
 
-    if (mapsUrl.trim() && !/^https?:\/\//i.test(mapsUrl.trim())) {
-      setErrorMsg('Google Maps link must start with https:// or http://')
-      return
+    const handleImagesChange = (e) => {
+        setErrorMsg('')
+        const picked = Array.from(e.target.files || [])
+        if (picked.length === 0) return
+
+        if (imageFiles.length + picked.length > MAX_FILES) {
+            setErrorMsg(`You can upload a maximum of ${MAX_FILES} photos per listing.`)
+            return
+        }
+
+        for (const file of picked) {
+            if (!ALLOWED_TYPES.includes(file.type)) {
+                setErrorMsg(`"${file.name}" is not supported. Please upload only JPG, PNG, or WebP images.`)
+                return
+            }
+        }
+
+        const newBytes = picked.reduce((sum, f) => sum + f.size, 0)
+        if (totalBytes + newBytes > MAX_TOTAL_BYTES) {
+            setErrorMsg('Total photo size exceeds the 20 MB limit. Please remove or compress some photos.')
+            return
+        }
+
+        const mapped = picked.map((file) => ({
+            file,
+            preview: URL.createObjectURL(file),
+        }))
+        setImageFiles((prev) => [...prev, ...mapped])
+        e.target.value = ''
     }
 
-    setLoading(true)
-
-    try {
-      const uploadedUrls = []
-
-      for (let i = 0; i < imageFiles.length; i++) {
-        const file = imageFiles[i].file
-        const cleanFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-        const filePath = `${session.user.id}/${Date.now()}-${i}-${cleanFileName}`
-
-        const { error: uploadError } = await supabase.storage
-          .from('listing-images')
-          .upload(filePath, file)
-
-        if (uploadError) throw uploadError
-
-        const { data: urlData } = supabase.storage
-          .from('listing-images')
-          .getPublicUrl(filePath)
-
-        uploadedUrls.push(urlData.publicUrl)
-      }
-
-      const { data: insertedListing, error: insertError } = await supabase
-        .from('listings')
-        .insert({
-          user_id: session.user.id,
-          title: title.trim(),
-          category,
-          rent: Number(rent),
-          location_name: locationName.trim(),
-          distance_km: Number(distanceKm),
-          maps_url: mapsUrl.trim() || null,
-          gender,
-          tags: selectedTags,
-          description: description.trim(),
-          image_url: uploadedUrls[0],
-          images: uploadedUrls,
+    const removeImage = (index) => {
+        setImageFiles((prev) => {
+            const target = prev[index]
+            if (target) URL.revokeObjectURL(target.preview)
+            return prev.filter((_, i) => i !== index)
         })
-        .select()
-        .single()
-
-      if (insertError) throw insertError
-
-      await supabase.from('activity_logs').insert({
-        user_id: session.user.id,
-        user_email: session.user.email,
-        action: 'published',
-        listing_id: insertedListing.id,
-        listing_title: insertedListing.title,
-      })
-
-      onPostSuccess()
-    } catch (err) {
-      setErrorMsg(err.message || 'Could not publish listing. Please try again.')
-    } finally {
-      setLoading(false)
     }
-  }
 
-  if (checkingAccess) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
-        Checking verification status...
-      </div>
-    )
-  }
+    const handleSubmit = async (e) => {
+        e.preventDefault()
+        setErrorMsg('')
 
-  if (!canPost) {
-    const isPending = profile?.verification_status === 'pending'
+        if (imageFiles.length === 0) {
+            setErrorMsg('Please upload at least 1 room photo before publishing.')
+            return
+        }
 
-    return (
-      <div className="pb-24">
-        <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
-          <div className="max-w-md mx-auto">
-            <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
-            <p className="text-[11px] text-slate-500">
-              Verified active students only
-            </p>
-          </div>
-        </header>
+        if (mapsUrl.trim() && !/^https?:\/\//i.test(mapsUrl.trim())) {
+            setErrorMsg('Google Maps link must start with https:// or http://')
+            return
+        }
 
-        <div className="max-w-md mx-auto px-4 pt-12">
-          <div className="bg-white rounded-2xl border border-slate-200 p-7 text-center shadow-sm">
-            {isAlumni ? (
-              <>
-                <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3">
-                  <ShieldAlert className="w-6 h-6" />
-                </div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Alumni Account — Posting Locked
-                </h2>
-                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                  Your graduation year ({profile.grad_year}) has passed. Only currently enrolled students can post PGs or flatmate requests on CozyGrad.
-                </p>
-              </>
-            ) : isPending ? (
-              <>
-                <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-3">
-                  <Clock className="w-6 h-6" />
-                </div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Verification Pending Review
-                </h2>
-                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                  We've received your College ID. Posting will unlock automatically as soon as an admin approves your student status.
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="w-12 h-12 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center mx-auto mb-3">
-                  <Lock className="w-6 h-6" />
-                </div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Student Verification Required
-                </h2>
-                <p className="text-xs text-slate-600 mt-1.5 mb-5 leading-relaxed">
-                  To keep CozyGrad free from brokers and spam, please verify your College ID and graduation year in your Profile before posting.
-                </p>
-                <button
-                  type="button"
-                  onClick={onGoToProfile}
-                  className="px-5 py-2.5 bg-[#330285] hover:bg-[#260166] text-white text-xs font-semibold rounded-xl cursor-pointer"
-                >
-                  Go to Profile to Verify
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    )
-  }
+        setLoading(true)
 
-  return (
-    <div className="pb-24">
-      <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
-        <div className="max-w-md mx-auto">
-          <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
-          <p className="text-[11px] text-slate-500">
-            Share your room details with verified students
-          </p>
-        </div>
-      </header>
+        try {
+            const uploadedUrls = []
 
-      <form onSubmit={handleSubmit} className="max-w-md mx-auto px-4 pt-5 space-y-5">
-        {errorMsg && (
-          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
-            {errorMsg}
-          </div>
-        )}
+            for (let i = 0; i < imageFiles.length; i++) {
+                const file = await compressImage(imageFiles[i].file)
+                const cleanFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+                const filePath = `${session.user.id}/${Date.now()}-${i}-${cleanFileName}`
 
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-2">
-            What are you posting?
-          </label>
-          <div className="grid grid-cols-2 gap-2.5">
-            {[
-              { value: 'PG', label: 'PG / Room Available' },
-              { value: 'Flatmate', label: 'Need a Flatmate' },
-            ].map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => setCategory(option.value)}
-                className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                  category === option.value
-                    ? 'bg-[#330285] text-white border-[#330285] shadow-sm'
-                    : 'bg-white text-slate-700 border-slate-200'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
+                const { error: uploadError } = await supabase.storage
+                    .from('listing-images')
+                    .upload(filePath, file)
 
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-            Listing Title
-          </label>
-          <input
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Bright Single Room in Kamla Nagar"
-            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-          />
-        </div>
+                if (uploadError) throw uploadError
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-              Monthly Rent (₹)
-            </label>
-            <input
-              type="number"
-              required
-              min="500"
-              value={rent}
-              onChange={(e) => setRent(e.target.value)}
-              placeholder="e.g., 7500"
-              className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-            />
-          </div>
+                const { data: urlData } = supabase.storage
+                    .from('listing-images')
+                    .getPublicUrl(filePath)
 
-          <div>
-            <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-              Distance (km)
-            </label>
-            <input
-              type="number"
-              required
-              step="0.1"
-              min="0"
-              value={distanceKm}
-              onChange={(e) => setDistanceKm(e.target.value)}
-              placeholder="e.g., 1.2"
-              className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-            />
-          </div>
-        </div>
+                uploadedUrls.push(urlData.publicUrl)
+            }
 
-        {/* Landmark / Area (Distance From) */}
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-            Area / Landmark (Distance Measured From)
-          </label>
-          <div className="relative">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-            <input
-              type="text"
-              required
-              value={locationName}
-              onChange={(e) => setLocationName(e.target.value)}
-              placeholder="e.g., North Campus Main Gate / Rohini Sector 16"
-              className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-            />
-          </div>
-        </div>
+            const { data: insertedListing, error: insertError } = await supabase
+                .from('listings')
+                .insert({
+                    user_id: session.user.id,
+                    title: title.trim(),
+                    category,
+                    rent: Number(rent),
+                    location_name: locationName.trim(),
+                    distance_km: Number(distanceKm),
+                    maps_url: mapsUrl.trim() || null,
+                    gender,
+                    tags: selectedTags,
+                    description: description.trim(),
+                    image_url: uploadedUrls[0],
+                    images: uploadedUrls,
+                })
+                .select()
+                .single()
 
-        {/* Google Maps Link */}
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-            Google Maps Location Link (Optional)
-          </label>
-          <input
-            type="url"
-            value={mapsUrl}
-            onChange={(e) => setMapsUrl(e.target.value)}
-            placeholder="https://maps.app.goo.gl/..."
-            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-          />
-          <p className="text-[11px] text-slate-500 mt-1">
-            Share the Google Maps pin link so students can check the exact route.
-          </p>
-        </div>
+            if (insertError) throw insertError
 
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-2">
-            Preferred For
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {['Boys', 'Girls', 'Any'].map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGender(g)}
-                className={`py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                  gender === g
-                    ? 'bg-[#330285] text-white border-[#330285]'
-                    : 'bg-white text-slate-700 border-slate-200'
-                }`}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-        </div>
+            await supabase.from('activity_logs').insert({
+                user_id: session.user.id,
+                user_email: session.user.email,
+                action: 'published',
+                listing_id: insertedListing.id,
+                listing_title: insertedListing.title,
+            })
 
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-2">
-            Amenities & Lifestyle Tags
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {AVAILABLE_TAGS.map((tag) => {
-              const active = selectedTags.includes(tag)
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleTag(tag)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer ${
-                    active
-                      ? 'bg-[#330285] text-white border-[#330285]'
-                      : 'bg-white text-slate-600 border-slate-200 hover:border-[#330285]/40'
-                  }`}
-                >
-                  {tag}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+            onPostSuccess()
+        } catch (err) {
+            setErrorMsg(err.message || 'Could not publish listing. Please try again.')
+        } finally {
+            setLoading(false)
+        }
+    }
 
-        <div>
-          <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-            Room & Rent Details
-          </label>
-          <textarea
-            rows={3}
-            required
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Mention security deposit, electricity rules, food timings, or roommate preferences..."
-            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-          />
-        </div>
-
-        {/* Multi-Photo Upload (Up to 15 photos, 20 MB total) */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-sm font-semibold text-slate-800">
-              Room Photos (Required)
-            </label>
-            <span className="text-[11px] font-medium text-slate-500">
-              {imageFiles.length}/{MAX_FILES} • {totalMB}/20 MB
-            </span>
-          </div>
-
-          {imageFiles.length > 0 && (
-            <div className="grid grid-cols-3 gap-2 mb-3">
-              {imageFiles.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="relative h-24 rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
-                >
-                  <img
-                    src={item.preview}
-                    alt={`Photo ${idx + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeImage(idx)}
-                    className="absolute top-1 right-1 p-1 bg-black/70 text-white rounded-full hover:bg-black cursor-pointer"
-                    aria-label="Remove photo"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
+    if (checkingAccess) {
+        return (
+            <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+                Checking verification status...
             </div>
-          )}
+        )
+    }
 
-          {imageFiles.length < MAX_FILES && (
-            <label className="flex flex-col items-center justify-center h-28 bg-white border-2 border-dashed border-[#330285]/30 rounded-2xl cursor-pointer hover:bg-[#f3effa]/50 transition">
-              <Upload className="w-6 h-6 text-[#330285] mb-1" />
-              <span className="text-xs font-semibold text-[#330285]">
-                Tap to add up to {MAX_FILES} photos
-              </span>
-              <span className="text-[11px] text-slate-400 mt-0.5">
-                JPG, PNG, or WebP • 20 MB total limit
-              </span>
-              <input
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleImagesChange}
-                className="hidden"
-              />
-            </label>
-          )}
+    if (!canPost) {
+        const isPending = profile?.verification_status === 'pending'
+
+        return (
+            <div className="pb-24">
+                <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
+                    <div className="max-w-md mx-auto">
+                        <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
+                        <p className="text-[11px] text-slate-500">
+                            Verified active students only
+                        </p>
+                    </div>
+                </header>
+
+                <div className="max-w-md mx-auto px-4 pt-12">
+                    <div className="bg-white rounded-2xl border border-slate-200 p-7 text-center shadow-sm">
+                        {isAlumni ? (
+                            <>
+                                <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3">
+                                    <ShieldAlert className="w-6 h-6" />
+                                </div>
+                                <h2 className="text-base font-bold text-slate-900">
+                                    Alumni Account — Posting Locked
+                                </h2>
+                                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                                    Your graduation year ({profile.grad_year}) has passed. Only currently enrolled students can post PGs or flatmate requests on CozyGrad.
+                                </p>
+                            </>
+                        ) : isPending ? (
+                            <>
+                                <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-3">
+                                    <Clock className="w-6 h-6" />
+                                </div>
+                                <h2 className="text-base font-bold text-slate-900">
+                                    Verification Pending Review
+                                </h2>
+                                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                                    We've received your College ID. Posting will unlock automatically as soon as an admin approves your student status.
+                                </p>
+                            </>
+                        ) : (
+                            <>
+                                <div className="w-12 h-12 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center mx-auto mb-3">
+                                    <Lock className="w-6 h-6" />
+                                </div>
+                                <h2 className="text-base font-bold text-slate-900">
+                                    Student Verification Required
+                                </h2>
+                                <p className="text-xs text-slate-600 mt-1.5 mb-5 leading-relaxed">
+                                    To keep CozyGrad free from brokers and spam, please verify your College ID and graduation year in your Profile before posting.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={onGoToProfile}
+                                    className="px-5 py-2.5 bg-[#330285] hover:bg-[#260166] text-white text-xs font-semibold rounded-xl cursor-pointer"
+                                >
+                                    Go to Profile to Verify
+                                </button>
+                            </>
+                        )}
+                    </div>
+                </div>
+            </div>
+        )
+    }
+
+    return (
+        <div className="pb-24">
+            <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
+                <div className="max-w-md mx-auto">
+                    <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
+                    <p className="text-[11px] text-slate-500">
+                        Share your room details with verified students
+                    </p>
+                </div>
+            </header>
+
+            <form onSubmit={handleSubmit} className="max-w-md mx-auto px-4 pt-5 space-y-5">
+                {errorMsg && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+                        {errorMsg}
+                    </div>
+                )}
+
+                <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-2">
+                        What are you posting?
+                    </label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                        {[
+                            { value: 'PG', label: 'PG / Room Available' },
+                            { value: 'Flatmate', label: 'Need a Flatmate' },
+                        ].map((option) => (
+                            <button
+                                key={option.value}
+                                type="button"
+                                onClick={() => setCategory(option.value)}
+                                className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer ${category === option.value
+                                        ? 'bg-[#330285] text-white border-[#330285] shadow-sm'
+                                        : 'bg-white text-slate-700 border-slate-200'
+                                    }`}
+                            >
+                                {option.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                        Listing Title
+                    </label>
+                    <input
+                        type="text"
+                        required
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder="e.g., Bright Single Room in Kamla Nagar"
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                    />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                    <div>
+                        <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                            Monthly Rent (₹)
+                        </label>
+                        <input
+                            type="number"
+                            required
+                            min="500"
+                            value={rent}
+                            onChange={(e) => setRent(e.target.value)}
+                            placeholder="e.g., 7500"
+                            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                            Distance (km)
+                        </label>
+                        <input
+                            type="number"
+                            required
+                            step="0.1"
+                            min="0"
+                            value={distanceKm}
+                            onChange={(e) => setDistanceKm(e.target.value)}
+                            placeholder="e.g., 1.2"
+                            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                        />
+                    </div>
+                </div>
+
+                {/* Landmark / Area (Distance From) */}
+                <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                        Area / Landmark (Distance Measured From)
+                    </label>
+                    <div className="relative">
+                        <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                        <input
+                            type="text"
+                            required
+                            value={locationName}
+                            onChange={(e) => setLocationName(e.target.value)}
+                            placeholder="e.g., North Campus Main Gate / Rohini Sector 16"
+                            className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                        />
+                    </div>
+                </div>
+
+                {/* Google Maps Link */}
+                <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                        Google Maps Location Link (Optional)
+                    </label>
+                    <input
+                        type="url"
+                        value={mapsUrl}
+                        onChange={(e) => setMapsUrl(e.target.value)}
+                        placeholder="https://maps.app.goo.gl/..."
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                        Share the Google Maps pin link so students can check the exact route.
+                    </p>
+                </div>
+
+                <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-2">
+                        Preferred For
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                        {['Boys', 'Girls', 'Any'].map((g) => (
+                            <button
+                                key={g}
+                                type="button"
+                                onClick={() => setGender(g)}
+                                className={`py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${gender === g
+                                        ? 'bg-[#330285] text-white border-[#330285]'
+                                        : 'bg-white text-slate-700 border-slate-200'
+                                    }`}
+                            >
+                                {g}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-2">
+                        Amenities & Lifestyle Tags
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                        {AVAILABLE_TAGS.map((tag) => {
+                            const active = selectedTags.includes(tag)
+                            return (
+                                <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={() => toggleTag(tag)}
+                                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer ${active
+                                            ? 'bg-[#330285] text-white border-[#330285]'
+                                            : 'bg-white text-slate-600 border-slate-200 hover:border-[#330285]/40'
+                                        }`}
+                                >
+                                    {tag}
+                                </button>
+                            )
+                        })}
+                    </div>
+                </div>
+
+                <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                        Room & Rent Details
+                    </label>
+                    <textarea
+                        rows={3}
+                        required
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="Mention security deposit, electricity rules, food timings, or roommate preferences..."
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                    />
+                </div>
+
+                {/* Multi-Photo Upload (Up to 15 photos, 20 MB total) */}
+                <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-sm font-semibold text-slate-800">
+                            Room Photos (Required)
+                        </label>
+                        <span className="text-[11px] font-medium text-slate-500">
+                            {imageFiles.length}/{MAX_FILES} • {totalMB}/20 MB
+                        </span>
+                    </div>
+
+                    {imageFiles.length > 0 && (
+                        <div className="grid grid-cols-3 gap-2 mb-3">
+                            {imageFiles.map((item, idx) => (
+                                <div
+                                    key={idx}
+                                    className="relative h-24 rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
+                                >
+                                    <img
+                                        src={item.preview}
+                                        alt={`Photo ${idx + 1}`}
+                                        className="w-full h-full object-cover"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => removeImage(idx)}
+                                        className="absolute top-1 right-1 p-1 bg-black/70 text-white rounded-full hover:bg-black cursor-pointer"
+                                        aria-label="Remove photo"
+                                    >
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {imageFiles.length < MAX_FILES && (
+                        <label className="flex flex-col items-center justify-center h-28 bg-white border-2 border-dashed border-[#330285]/30 rounded-2xl cursor-pointer hover:bg-[#f3effa]/50 transition">
+                            <Upload className="w-6 h-6 text-[#330285] mb-1" />
+                            <span className="text-xs font-semibold text-[#330285]">
+                                Tap to add up to {MAX_FILES} photos
+                            </span>
+                            <span className="text-[11px] text-slate-400 mt-0.5">
+                                JPG, PNG, or WebP • 20 MB total limit
+                            </span>
+                            <input
+                                type="file"
+                                multiple
+                                accept="image/jpeg,image/png,image/webp"
+                                onChange={handleImagesChange}
+                                className="hidden"
+                            />
+                        </label>
+                    )}
+                </div>
+
+                <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white font-semibold text-sm rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {loading ? 'Uploading & Publishing...' : 'Publish Listing'}
+                </button>
+            </form>
         </div>
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full py-3.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white font-semibold text-sm rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          {loading ? 'Uploading & Publishing...' : 'Publish Listing'}
-        </button>
-      </form>
-    </div>
-  )
+    )
 }
