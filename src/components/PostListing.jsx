@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { Upload, X, CheckCircle2 } from 'lucide-react'
+import { Upload, X, CheckCircle2, Lock, Clock, ShieldAlert } from 'lucide-react'
 
 const AVAILABLE_TAGS = [
   'Wi-Fi',
@@ -13,7 +13,12 @@ const AVAILABLE_TAGS = [
   '24/7 Water',
 ]
 
-export default function PostListing({ session, onPostSuccess }) {
+const ADMIN_EMAIL = 'cozygrad.stay@gmail.com'
+
+export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
+  const [profile, setProfile] = useState(null)
+  const [checkingAccess, setCheckingAccess] = useState(true)
+
   const [category, setCategory] = useState('PG')
   const [title, setTitle] = useState('')
   const [rent, setRent] = useState('')
@@ -26,6 +31,29 @@ export default function PostListing({ session, onPostSuccess }) {
   const [imagePreview, setImagePreview] = useState(null)
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+
+  const isAdmin =
+    session.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  const currentCalendarYear = new Date().getFullYear()
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      setCheckingAccess(true)
+      const { data } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', session.user.id)
+        .single()
+      if (data) setProfile(data)
+      setCheckingAccess(false)
+    }
+    fetchProfile()
+  }, [session.user.id])
+
+  const isAlumni =
+    profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
+  const canPost =
+    isAdmin || (profile?.is_verified === true && !isAlumni)
 
   const toggleTag = (tag) => {
     setSelectedTags((prev) =>
@@ -55,7 +83,6 @@ export default function PostListing({ session, onPostSuccess }) {
     try {
       let publicImageUrl = null
 
-      // 1. Upload cover photo if selected
       if (imageFile) {
         const cleanFileName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
         const filePath = `${session.user.id}/${Date.now()}-${cleanFileName}`
@@ -73,11 +100,9 @@ export default function PostListing({ session, onPostSuccess }) {
         publicImageUrl = urlData.publicUrl
       }
 
-      // 2. Format WhatsApp number with 91 country code if 10 digits
       const formattedWhatsapp =
         cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits
 
-      // 3. Save listing to Supabase
       const { error: insertError } = await supabase.from('listings').insert({
         user_id: session.user.id,
         title: title.trim(),
@@ -93,13 +118,86 @@ export default function PostListing({ session, onPostSuccess }) {
 
       if (insertError) throw insertError
 
-      // Go back to Home feed to see the new listing
       onPostSuccess()
     } catch (err) {
       setErrorMsg(err.message || 'Could not publish listing. Please try again.')
     } finally {
       setLoading(false)
     }
+  }
+
+  if (checkingAccess) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        Checking verification status...
+      </div>
+    )
+  }
+
+  if (!canPost) {
+    const isPending = profile?.verification_status === 'pending'
+
+    return (
+      <div className="pb-24">
+        <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
+          <div className="max-w-md mx-auto">
+            <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
+            <p className="text-[11px] text-slate-500">
+              Verified active students only
+            </p>
+          </div>
+        </header>
+
+        <div className="max-w-md mx-auto px-4 pt-12">
+          <div className="bg-white rounded-2xl border border-slate-200 p-7 text-center shadow-sm">
+            {isAlumni ? (
+              <>
+                <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Alumni Account — Posting Locked
+                </h2>
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                  Your graduation year ({profile.grad_year}) has passed. Only currently enrolled students can post PGs or flatmate requests on CozyGrad.
+                </p>
+              </>
+            ) : isPending ? (
+              <>
+                <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-3">
+                  <Clock className="w-6 h-6" />
+                </div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Verification Pending Review
+                </h2>
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                  We've received your College ID. Posting will unlock automatically as soon as an admin approves your student status.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="w-12 h-12 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center mx-auto mb-3">
+                  <Lock className="w-6 h-6" />
+                </div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Student Verification Required
+                </h2>
+                <p className="text-xs text-slate-600 mt-1.5 mb-5 leading-relaxed">
+                  To keep CozyGrad free from brokers and spam, please verify your College ID and graduation year in your Profile before posting.
+                </p>
+                <button
+                  type="button"
+                  onClick={onGoToProfile}
+                  className="px-5 py-2.5 bg-[#330285] hover:bg-[#260166] text-white text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  Go to Profile to Verify
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (

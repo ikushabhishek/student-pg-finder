@@ -224,6 +224,7 @@ export default function App() {
         <PostListing
           session={session}
           onPostSuccess={() => setActiveTab('home')}
+          onGoToProfile={() => setActiveTab('profile')}
         />
       )}
 
