@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import {
+  generateE2EEKeyPair,
+  encryptPrivateKeyWithPin,
+  decryptPrivateKeyWithPin,
+  importPrivateKey,
+  encryptChatMessage,
+  decryptChatMessage,
+} from '../utils/e2ee'
+import {
   ArrowLeft,
   Send,
   MessageCircle,
@@ -10,6 +18,8 @@ import {
   Check,
   CheckCheck,
   Home,
+  Lock,
+  ShieldCheck,
 } from 'lucide-react'
 
 export default function ChatScreen({
@@ -23,27 +33,162 @@ export default function ChatScreen({
   const [loading, setLoading] = useState(true)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const bottomRef = useRef(null)
+  const [sendError, setSendError] = useState('')
 
+  // E2EE Key & PIN states
+  const [myPrivateKey, setMyPrivateKey] = useState(null)
+  const [myEncryptedPrivKey, setMyEncryptedPrivKey] = useState(null)
+  const [checkingKeys, setCheckingKeys] = useState(true)
+  const [pinMode, setPinMode] = useState(null) // 'setup' | 'unlock' | null
+  const [pinInput, setPinInput] = useState('')
+  const [pinError, setPinError] = useState('')
+  const [pinLoading, setPinLoading] = useState(false)
+  const [recipientPublicKey, setRecipientPublicKey] = useState(null)
+
+  const bottomRef = useRef(null)
   const myId = session.user.id
+  const localKeyStorage = `cozygrad_e2ee_priv_${myId}`
+
+  // 1. Load or prompt for user's E2EE Private Key
+  useEffect(() => {
+    const initKeys = async () => {
+      setCheckingKeys(true)
+      const cachedPriv = localStorage.getItem(localKeyStorage)
+
+      const { data: myProfile } = await supabase
+        .from('profiles')
+        .select('public_key, encrypted_private_key')
+        .eq('id', myId)
+        .single()
+
+      if (cachedPriv && myProfile?.public_key) {
+        try {
+          const imported = await importPrivateKey(cachedPriv)
+          setMyPrivateKey(imported)
+          setPinMode(null)
+          setCheckingKeys(false)
+          return
+        } catch {
+          localStorage.removeItem(localKeyStorage)
+        }
+      }
+
+      if (myProfile?.encrypted_private_key) {
+        setMyEncryptedPrivKey(myProfile.encrypted_private_key)
+        setPinMode('unlock')
+      } else {
+        setPinMode('setup')
+      }
+      setCheckingKeys(false)
+    }
+
+    initKeys()
+  }, [myId])
+
+  // Fetch recipient's public_key whenever activeChat opens
+  useEffect(() => {
+    if (!activeChat?.otherUser?.id) {
+      setRecipientPublicKey(null)
+      setSendError('')
+      return
+    }
+
+    if (activeChat.otherUser.public_key) {
+      setRecipientPublicKey(activeChat.otherUser.public_key)
+      return
+    }
+
+    supabase
+      .from('profiles')
+      .select('public_key')
+      .eq('id', activeChat.otherUser.id)
+      .single()
+      .then(({ data }) => {
+        setRecipientPublicKey(data?.public_key || null)
+      })
+  }, [activeChat])
+
+  const handlePinSubmit = async (e) => {
+    e.preventDefault()
+    setPinError('')
+
+    if (pinInput.trim().length < 4) {
+      setPinError('Please enter at least a 4-digit PIN.')
+      return
+    }
+
+    setPinLoading(true)
+    try {
+      if (pinMode === 'setup') {
+        const { publicKeyString, privateKeyString, privateKey } =
+          await generateE2EEKeyPair()
+        const encryptedPriv = await encryptPrivateKeyWithPin(
+          privateKeyString,
+          pinInput.trim()
+        )
+
+        const { error } = await supabase.rpc('save_e2ee_keys', {
+          pub_key: publicKeyString,
+          enc_priv_key: encryptedPriv,
+        })
+        if (error) throw error
+
+        localStorage.setItem(localKeyStorage, privateKeyString)
+        setMyPrivateKey(privateKey)
+        setPinMode(null)
+        setPinInput('')
+      } else if (pinMode === 'unlock') {
+        const { privateKey, privateKeyString } = await decryptPrivateKeyWithPin(
+          myEncryptedPrivKey,
+          pinInput.trim()
+        )
+        localStorage.setItem(localKeyStorage, privateKeyString)
+        setMyPrivateKey(privateKey)
+        setPinMode(null)
+        setPinInput('')
+      }
+    } catch {
+      setPinError(
+        pinMode === 'unlock'
+          ? 'Incorrect Chat PIN. Please try again.'
+          : 'Could not set up encryption keys. Please try again.'
+      )
+    } finally {
+      setPinLoading(false)
+    }
+  }
 
   const fetchMessages = async () => {
+    if (!myPrivateKey) return
+
     const { data, error } = await supabase
       .from('messages')
       .select(
         `
         *,
         listing:listings(id, title, rent),
-        sender:profiles!messages_sender_id_fkey(id, full_name, is_verified, avatar_url),
-        receiver:profiles!messages_receiver_id_fkey(id, full_name, is_verified, avatar_url)
+        sender:profiles!messages_sender_id_fkey(id, full_name, is_verified, avatar_url, public_key),
+        receiver:profiles!messages_receiver_id_fkey(id, full_name, is_verified, avatar_url, public_key)
       `
       )
       .or(`sender_id.eq.${myId},receiver_id.eq.${myId}`)
       .order('created_at', { ascending: true })
 
     if (!error && data) {
-      setMessages(data)
-      const unreadCount = data.filter(
+      const decryptedList = await Promise.all(
+        data.map(async (msg) => {
+          const other = msg.sender_id === myId ? msg.receiver : msg.sender
+          const plain = await decryptChatMessage(
+            msg.content,
+            myPrivateKey,
+            other?.public_key
+          )
+          return { ...msg, decryptedContent: plain }
+        })
+      )
+
+      setMessages(decryptedList)
+      const unreadCount = decryptedList.filter(
         (m) => m.receiver_id === myId && !m.is_read
       ).length
       if (onUnreadChange) onUnreadChange(unreadCount)
@@ -52,6 +197,7 @@ export default function ChatScreen({
   }
 
   useEffect(() => {
+    if (!myPrivateKey) return
     fetchMessages()
 
     const channel = supabase
@@ -71,10 +217,10 @@ export default function ChatScreen({
       supabase.removeChannel(channel)
       clearInterval(interval)
     }
-  }, [myId])
+  }, [myId, myPrivateKey])
 
   useEffect(() => {
-    if (!activeChat) return
+    if (!activeChat || !myPrivateKey) return
 
     const unreadIds = messages
       .filter(
@@ -94,9 +240,69 @@ export default function ChatScreen({
     }
 
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [activeChat, messages.length])
+  }, [activeChat, messages.length, myPrivateKey])
 
-  // Group strictly by otherUser.id (one unified chat per student)
+  if (checkingKeys) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f7f5fc] text-[#330285] text-sm">
+        Securing your chats...
+      </div>
+    )
+  }
+
+  // PIN Setup or Unlock Screen
+  if (pinMode) {
+    return (
+      <div className="min-h-screen bg-[#f7f5fc] flex items-center justify-center px-5 pb-24">
+        <div className="bg-white rounded-2xl shadow-sm border border-[#330285]/15 p-6 w-full max-w-md text-center">
+          <div className="w-12 h-12 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center mx-auto mb-3">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-[#330285]">
+            {pinMode === 'setup' ? 'Set Your Chat PIN' : 'Unlock Encrypted Chats'}
+          </h2>
+          <p className="text-xs text-slate-600 mt-1.5 mb-5 leading-relaxed">
+            {pinMode === 'setup'
+              ? 'CozyGrad uses End-to-End Encryption so nobody (not even the database owner) can read your messages. Set a 4–6 digit PIN to protect your key across devices.'
+              : 'Enter your Chat PIN to unlock your End-to-End Encrypted messages on this device.'}
+          </p>
+
+          {pinError && (
+            <div className="mb-4 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+              {pinError}
+            </div>
+          )}
+
+          <form onSubmit={handlePinSubmit} className="space-y-4">
+            <input
+              type="password"
+              inputMode="numeric"
+              required
+              minLength={4}
+              maxLength={12}
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="Enter 4–6 digit PIN"
+              className="w-full px-4 py-3 text-center tracking-widest text-base font-bold border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+            />
+            <button
+              type="submit"
+              disabled={pinLoading}
+              className="w-full py-3 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-sm font-semibold rounded-xl cursor-pointer"
+            >
+              {pinLoading
+                ? 'Processing...'
+                : pinMode === 'setup'
+                ? 'Enable Encrypted Chat'
+                : 'Unlock Messages'}
+            </button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  // Group strictly by otherUser.id
   const conversationsMap = new Map()
   messages.forEach((msg) => {
     const otherUser = msg.sender_id === myId ? msg.receiver : msg.sender
@@ -138,26 +344,43 @@ export default function ChatScreen({
 
     const handleSend = async (e) => {
       e.preventDefault()
+      setSendError('')
       if (!text.trim() || sending) return
 
+      if (!recipientPublicKey) {
+        setSendError(
+          "This student hasn't activated encrypted chat yet. Ask them to open their Chats tab once to enable messaging."
+        )
+        return
+      }
+
       setSending(true)
-      const content = text.trim()
+      const plainText = text.trim()
       setText('')
 
-      const { error } = await supabase.from('messages').insert({
-        listing_id: currentListingContext?.id || null,
-        listing_title: currentListingContext?.title || 'General Inquiry',
-        sender_id: myId,
-        receiver_id: activeChat.otherUser.id,
-        content,
-      })
+      try {
+        const encryptedContent = await encryptChatMessage(
+          plainText,
+          myPrivateKey,
+          recipientPublicKey
+        )
 
-      if (!error) {
+        const { error } = await supabase.from('messages').insert({
+          listing_id: currentListingContext?.id || null,
+          listing_title: currentListingContext?.title || 'General Inquiry',
+          sender_id: myId,
+          receiver_id: activeChat.otherUser.id,
+          content: encryptedContent,
+        })
+
+        if (error) throw error
         await fetchMessages()
-      } else {
-        setText(content)
+      } catch {
+        setText(plainText)
+        setSendError('Could not send encrypted message. Please try again.')
+      } finally {
+        setSending(false)
       }
-      setSending(false)
     }
 
     return (
@@ -195,8 +418,9 @@ export default function ChatScreen({
                     <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  {activeChat.otherUser.is_verified ? 'Verified Student' : 'Student Member'}
+                <p className="text-[10px] text-emerald-700 font-medium flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3" />
+                  End-to-End Encrypted
                 </p>
               </div>
             </div>
@@ -212,12 +436,18 @@ export default function ChatScreen({
           </div>
         </header>
 
-        <div className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-2.5 overflow-y-auto pb-32">
+        <div className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-2.5 overflow-y-auto pb-36">
+          {sendError && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+              {sendError}
+            </div>
+          )}
+
           {threadMessages.length === 0 ? (
             <div className="text-center py-12">
               <MessageCircle className="w-10 h-10 text-[#330285]/30 mx-auto mb-2" />
               <p className="text-xs text-slate-500">
-                Say hi! Ask about room availability, rules, or visiting timings.
+                Messages here are End-to-End Encrypted. Say hi!
               </p>
             </div>
           ) : (
@@ -256,7 +486,7 @@ export default function ChatScreen({
                       }`}
                     >
                       <p className="leading-snug whitespace-pre-wrap break-words">
-                        {msg.content}
+                        {msg.decryptedContent}
                       </p>
                       <div
                         className={`flex items-center justify-end gap-1 text-[10px] mt-1 ${
@@ -286,7 +516,6 @@ export default function ChatScreen({
           <div ref={bottomRef} />
         </div>
 
-        {/* Context Banner + Input Bar */}
         <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30">
           {activeChat.listing?.title && (
             <div className="bg-[#f3effa] px-4 py-1.5 text-center border-b border-[#330285]/10">
@@ -304,7 +533,7 @@ export default function ChatScreen({
                 type="text"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Write a message..."
+                placeholder="Write an encrypted message..."
                 className="flex-1 px-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
               />
               <button
@@ -328,8 +557,9 @@ export default function ChatScreen({
         <div className="max-w-md mx-auto flex items-center justify-between">
           <div>
             <h1 className="text-base font-bold text-[#330285]">Messages</h1>
-            <p className="text-[11px] text-slate-500">
-              Private student-to-student chat
+            <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+              <ShieldCheck className="w-3 h-3" />
+              End-to-End Encrypted
             </p>
           </div>
           <button
@@ -345,13 +575,13 @@ export default function ChatScreen({
 
       <div className="max-w-md mx-auto px-4 pt-4">
         {loading ? (
-          <p className="text-xs text-slate-500 text-center py-12">Loading chats...</p>
+          <p className="text-xs text-slate-500 text-center py-12">Decrypting chats...</p>
         ) : conversations.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center mt-4">
             <MessageCircle className="w-10 h-10 text-[#330285]/40 mx-auto mb-3" />
             <h3 className="text-sm font-bold text-slate-800">No messages yet</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Open any PG or flatmate listing and tap <strong>Message Student</strong> to start a conversation.
+              Open any PG or flatmate listing and tap <strong>Message Student</strong> to start an encrypted conversation.
             </p>
           </div>
         ) : (
@@ -401,7 +631,7 @@ export default function ChatScreen({
                   </p>
                   <p className="text-xs text-slate-500 truncate mt-0.5">
                     {conv.lastMessage.sender_id === myId ? 'You: ' : ''}
-                    {conv.lastMessage.content}
+                    {conv.lastMessage.decryptedContent}
                   </p>
                 </div>
               </div>
