@@ -13,8 +13,6 @@ const AVAILABLE_TAGS = [
   '24/7 Water',
 ]
 
-const ADMIN_EMAIL = 'cozygrad.stay@gmail.com'
-
 export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
   const [profile, setProfile] = useState(null)
   const [checkingAccess, setCheckingAccess] = useState(true)
@@ -32,8 +30,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
-  const isAdmin =
-    session.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  const isAdmin = profile?.role === 'admin'
   const currentCalendarYear = new Date().getFullYear()
 
   useEffect(() => {

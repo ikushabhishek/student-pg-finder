@@ -16,8 +16,6 @@ import {
   XCircle,
 } from 'lucide-react'
 
-const ADMIN_EMAIL = 'cozygrad.stay@gmail.com'
-
 export default function ProfileScreen({ session, onSelectListing, onGoToPost }) {
   const [profile, setProfile] = useState(null)
   const [myListings, setMyListings] = useState([])
@@ -34,8 +32,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
 
-  const isAdmin =
-    session.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  const isAdmin = profile?.role === 'admin'
   const currentCalendarYear = new Date().getFullYear()
 
   const fetchData = async () => {
