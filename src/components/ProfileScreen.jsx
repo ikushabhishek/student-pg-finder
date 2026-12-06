@@ -14,6 +14,8 @@ import {
   ShieldAlert,
   CheckCircle2,
   XCircle,
+  Eye,
+  X,
 } from 'lucide-react'
 
 export default function ProfileScreen({ session, onSelectListing, onGoToPost }) {
@@ -32,8 +34,34 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
 
+  // In-app Admin Verification Modal states
+  const [reviewStudent, setReviewStudent] = useState(null)
+  const [reviewImageBlobUrl, setReviewImageBlobUrl] = useState(null)
+  const [loadingImage, setLoadingImage] = useState(false)
+
   const isAdmin = profile?.role === 'admin'
   const currentCalendarYear = new Date().getFullYear()
+
+  // Extract relative path even if an older row saved a full URL
+  const extractStoragePath = (value) => {
+    if (!value) return null
+    const marker = '/student-ids/'
+    if (value.includes(marker)) {
+      return value.split(marker)[1]
+    }
+    return value
+  }
+
+  // Download private ID image into memory as a secure blob URL (no DB URL exposed)
+  const loadPrivateIdBlob = async (storedValue) => {
+    const path = extractStoragePath(storedValue)
+    if (!path) return null
+    const { data, error } = await supabase.storage
+      .from('student-ids')
+      .download(path)
+    if (error || !data) return null
+    return URL.createObjectURL(data)
+  }
 
   const fetchData = async () => {
     setLoading(true)
@@ -53,7 +81,13 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       setCourse(profileData.course || '')
       setCurrentYear(profileData.current_year || '1st Year')
       setGradYear(profileData.grad_year ? String(profileData.grad_year) : '')
-      setIdPreview(profileData.student_id_url || null)
+
+      if (profileData.student_id_url) {
+        const blobUrl = await loadPrivateIdBlob(profileData.student_id_url)
+        setIdPreview(blobUrl)
+      } else {
+        setIdPreview(null)
+      }
     }
 
     if (listingsData) setMyListings(listingsData)
@@ -87,7 +121,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     setSaving(true)
 
     try {
-      let idUrl = profile?.student_id_url || null
+      let storedPath = extractStoragePath(profile?.student_id_url)
 
       if (idFile) {
         const cleanName = idFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
@@ -98,13 +132,10 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           .upload(filePath, idFile)
         if (uploadError) throw uploadError
 
-        const { data: urlData } = supabase.storage
-          .from('student-ids')
-          .getPublicUrl(filePath)
-        idUrl = urlData.publicUrl
+        storedPath = filePath
       }
 
-      if (!idUrl) {
+      if (!storedPath) {
         throw new Error('Please upload a photo of your College ID card.')
       }
 
@@ -115,7 +146,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           course: course.trim(),
           current_year: currentYear,
           grad_year: Number(gradYear),
-          student_id_url: idUrl,
+          student_id_url: storedPath,
           verification_status: 'pending',
           is_verified: false,
         })
@@ -123,14 +154,34 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
 
       if (error) throw error
 
-      setSaveMsg('Submitted! Your College ID is now pending review.')
+      setSaveMsg(
+        "Your College ID has been submitted and is currently under review. You'll be able to post listings once an admin approves it."
+      )
       setIdFile(null)
       fetchData()
     } catch (err) {
-      setSaveMsg(err.message || 'Could not save details.')
+      setSaveMsg(err.message || 'Could not save details. Please try again.')
     } finally {
       setSaving(false)
     }
+  }
+
+  const openReviewModal = async (student) => {
+    setReviewStudent(student)
+    setReviewImageBlobUrl(null)
+    setLoadingImage(true)
+
+    const blobUrl = await loadPrivateIdBlob(student.student_id_url)
+    setReviewImageBlobUrl(blobUrl)
+    setLoadingImage(false)
+  }
+
+  const closeReviewModal = () => {
+    if (reviewImageBlobUrl) {
+      URL.revokeObjectURL(reviewImageBlobUrl)
+    }
+    setReviewStudent(null)
+    setReviewImageBlobUrl(null)
   }
 
   const handleAdminDecision = async (targetUserId, approve) => {
@@ -144,6 +195,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
 
     if (!error) {
       setPendingProfiles((prev) => prev.filter((p) => p.id !== targetUserId))
+      closeReviewModal()
       if (targetUserId === session.user.id) fetchData()
     }
   }
@@ -218,17 +270,17 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
             ) : profile?.verification_status === 'pending' ? (
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                 <Clock className="w-4 h-4" />
-                Verification Pending Review
+                Your College ID is under review
               </div>
             ) : profile?.verification_status === 'rejected' ? (
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
                 <XCircle className="w-4 h-4" />
-                ID Rejected — Please Re-upload Below
+                Verification Declined — Please Re-upload ID
               </div>
             ) : (
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#f3effa] text-[#330285]">
                 <GraduationCap className="w-4 h-4" />
-                Unverified — Complete Academic Profile to Post
+                Verify your College ID to unlock posting
               </div>
             )}
           </div>
@@ -243,41 +295,27 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
             {pendingProfiles.length === 0 ? (
               <p className="text-xs text-slate-500">No pending student IDs right now.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {pendingProfiles.map((p) => (
-                  <div key={p.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">{p.full_name}</p>
-                      <p className="text-xs text-slate-600">{p.email}</p>
-                      <p className="text-xs text-[#330285] font-medium mt-1">
-                        {p.college_name} • {p.course} ({p.current_year}, Grad {p.grad_year})
+                  <div
+                    key={p.id}
+                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">{p.full_name}</p>
+                      <p className="text-xs text-slate-600 truncate">{p.college_name}</p>
+                      <p className="text-[11px] text-[#330285] font-medium mt-0.5">
+                        {p.course} • Grad {p.grad_year}
                       </p>
                     </div>
-                    {p.student_id_url && (
-                      <a href={p.student_id_url} target="_blank" rel="noopener noreferrer">
-                        <img
-                          src={p.student_id_url}
-                          alt="Student ID"
-                          className="w-full h-32 object-cover rounded-lg border border-slate-200"
-                        />
-                      </a>
-                    )}
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleAdminDecision(p.id, true)}
-                        className="py-2 bg-emerald-600 text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAdminDecision(p.id, false)}
-                        className="py-2 bg-red-600 text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <XCircle className="w-3.5 h-3.5" /> Reject
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openReviewModal(p)}
+                      className="px-3 py-2 bg-[#330285] hover:bg-[#260166] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Review
+                    </button>
                   </div>
                 ))}
               </div>
@@ -302,7 +340,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
             </div>
 
             {saveMsg && (
-              <div className="p-2.5 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium">
+              <div className="p-3 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium leading-relaxed">
                 {saveMsg}
               </div>
             )}
@@ -386,7 +424,9 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
                     <img
                       src={idPreview}
                       alt="College ID Preview"
-                      className="w-full h-32 object-cover rounded-xl border border-slate-200 mb-2"
+                      onContextMenu={(e) => e.preventDefault()}
+                      draggable={false}
+                      className="w-full h-32 object-cover rounded-xl border border-slate-200 mb-2 select-none"
                     />
                   )}
                   <label className="flex items-center justify-center gap-2 py-2.5 px-3 border border-dashed border-[#330285]/40 rounded-xl text-xs font-semibold text-[#330285] bg-[#f3effa]/50 cursor-pointer hover:bg-[#f3effa]">
@@ -472,6 +512,76 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           )}
         </div>
       </div>
+
+      {/* In-App Admin Verification Detail Modal (No New Tab, No Exposed URL) */}
+      {reviewStudent && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-xl">
+            <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#330285]">
+                Student Verification Details
+              </h3>
+              <button
+                type="button"
+                onClick={closeReviewModal}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+                <p><span className="font-semibold text-slate-900">Name:</span> {reviewStudent.full_name}</p>
+                <p><span className="font-semibold text-slate-900">Email:</span> {reviewStudent.email}</p>
+                <p><span className="font-semibold text-slate-900">College:</span> {reviewStudent.college_name}</p>
+                <p><span className="font-semibold text-slate-900">Course:</span> {reviewStudent.course}</p>
+                <p><span className="font-semibold text-slate-900">Year:</span> {reviewStudent.current_year}</p>
+                <p><span className="font-semibold text-slate-900">Graduation Year:</span> {reviewStudent.grad_year}</p>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-slate-800 mb-2">
+                  Uploaded College ID Card
+                </p>
+                <div className="rounded-xl border border-slate-200 bg-slate-100 overflow-hidden min-h-48 flex items-center justify-center">
+                  {loadingImage ? (
+                    <span className="text-xs text-slate-500">Loading ID securely...</span>
+                  ) : reviewImageBlobUrl ? (
+                    <img
+                      src={reviewImageBlobUrl}
+                      alt="Student College ID"
+                      onContextMenu={(e) => e.preventDefault()}
+                      draggable={false}
+                      className="w-full max-h-80 object-contain select-none"
+                    />
+                  ) : (
+                    <span className="text-xs text-red-600">Could not load ID image.</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleAdminDecision(reviewStudent.id, true)}
+                  className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> Approve Student
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAdminDecision(reviewStudent.id, false)}
+                  className="py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <XCircle className="w-4 h-4" /> Reject
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

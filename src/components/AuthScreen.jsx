@@ -117,7 +117,7 @@ export default function AuthScreen() {
         {/* App Header */}
         <div className="text-center mb-7">
           <img
-            src="/cozygrad-favicon.svg"
+            src="/favicon.svg"
             alt="CozyGrad Logo"
             className="w-16 h-16 mx-auto mb-3 rounded-full shadow-md"
           />
