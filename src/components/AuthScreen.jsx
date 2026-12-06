@@ -30,7 +30,17 @@ export default function AuthScreen() {
     const cleanEmail = email.trim().toLowerCase()
 
     try {
+      const { data: exists, error: rpcError } = await supabase.rpc('email_exists', {
+        check_email: cleanEmail,
+      })
+      if (rpcError) throw rpcError
+
       if (mode === 'signup') {
+        if (exists) {
+          throw new Error(
+            'This email is already registered. Please sign in with your credentials.'
+          )
+        }
         if (!fullName.trim()) {
           throw new Error('Please enter your full name.')
         }
@@ -50,18 +60,41 @@ export default function AuthScreen() {
         })
         if (error) throw error
 
+        if (data.user && data.user.identities && data.user.identities.length === 0) {
+          throw new Error(
+            'This email is already registered. Please sign in with your credentials.'
+          )
+        }
+
         if (data.user && !data.session) {
           setSuccessMsg(
             `Verification link sent to ${cleanEmail}! Please check your inbox (and spam folder) and click the link before signing in.`
           )
         }
       } else if (mode === 'signin') {
+        if (!exists) {
+          throw new Error(
+            'User ID is not registered. Please create an account first to sign in.'
+          )
+        }
+
         const { error } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
           password,
         })
-        if (error) throw error
+        if (error) {
+          if (error.message.toLowerCase().includes('invalid login credentials')) {
+            throw new Error('Incorrect password. Please try again or use Forgot Password.')
+          }
+          throw error
+        }
       } else if (mode === 'forgot') {
+        if (!exists) {
+          throw new Error(
+            'User ID is not registered. Please create an account first.'
+          )
+        }
+
         const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
           redirectTo: window.location.origin,
         })
@@ -84,7 +117,7 @@ export default function AuthScreen() {
         {/* App Header */}
         <div className="text-center mb-7">
           <img
-            src="/favicon.svg"
+            src="/cozygrad-favicon.svg"
             alt="CozyGrad Logo"
             className="w-16 h-16 mx-auto mb-3 rounded-full shadow-md"
           />
