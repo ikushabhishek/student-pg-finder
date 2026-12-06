@@ -8,7 +8,72 @@ import {
   RefreshCw,
   Search,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
+
+function CardCarousel({ images, fallbackImage, title }) {
+  const photos =
+    images && images.length > 0
+      ? images
+      : fallbackImage
+      ? [fallbackImage]
+      : []
+
+  const [index, setIndex] = useState(0)
+
+  if (photos.length === 0) {
+    return (
+      <div className="w-full h-full flex items-center justify-center text-[#330285]/30">
+        <Building2 className="w-12 h-12" />
+      </div>
+    )
+  }
+
+  const prev = (e) => {
+    e.stopPropagation()
+    setIndex((i) => (i === 0 ? photos.length - 1 : i - 1))
+  }
+
+  const next = (e) => {
+    e.stopPropagation()
+    setIndex((i) => (i === photos.length - 1 ? 0 : i + 1))
+  }
+
+  return (
+    <div className="relative w-full h-full group">
+      <img
+        src={photos[index]}
+        alt={`${title} photo ${index + 1}`}
+        className="w-full h-full object-cover"
+      />
+
+      {photos.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={prev}
+            className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/50 text-white hover:bg-black/75 transition cursor-pointer"
+            aria-label="Previous photo"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={next}
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/50 text-white hover:bg-black/75 transition cursor-pointer"
+            aria-label="Next photo"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <span className="absolute bottom-2.5 right-3 px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-semibold">
+            {index + 1} / {photos.length}
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
 
 export default function BrowseFeed({
   savedListings,
@@ -22,14 +87,13 @@ export default function BrowseFeed({
   const [categoryFilter, setCategoryFilter] = useState('All')
   const [genderFilter, setGenderFilter] = useState('All')
   const [maxRent, setMaxRent] = useState('All')
-  const [verifiedOnly, setVerifiedOnly] = useState(false)
   const [sortBy, setSortBy] = useState('newest')
 
   const fetchListings = async () => {
     setLoading(true)
     const { data, error } = await supabase
       .from('listings')
-      .select('*, profiles(full_name, is_verified)')
+      .select('*, profiles(full_name, is_verified, avatar_url)')
       .order('created_at', { ascending: false })
 
     if (!error && data) {
@@ -47,7 +111,6 @@ export default function BrowseFeed({
     setCategoryFilter('All')
     setGenderFilter('All')
     setMaxRent('All')
-    setVerifiedOnly(false)
     setSortBy('newest')
   }
 
@@ -56,20 +119,32 @@ export default function BrowseFeed({
       if (categoryFilter !== 'All' && item.category !== categoryFilter) return false
       if (genderFilter !== 'All' && item.gender !== genderFilter) return false
       if (maxRent !== 'All' && item.rent > Number(maxRent)) return false
-      if (verifiedOnly && !item.profiles?.is_verified) return false
 
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase()
-        const inTitle = item.title?.toLowerCase().includes(q)
-        const inDesc = item.description?.toLowerCase().includes(q)
-        const inTags = item.tags?.some((tag) => tag.toLowerCase().includes(q))
-        if (!inTitle && !inDesc && !inTags) return false
+        // Multi-word search across title, area/landmark, tags, description, and poster name
+        const searchableText = [
+          item.title,
+          item.location_name,
+          item.description,
+          item.category,
+          item.gender,
+          item.profiles?.full_name,
+          ...(item.tags || []),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+
+        const words = searchQuery.toLowerCase().trim().split(/\s+/)
+        const matchesAllWords = words.every((word) => searchableText.includes(word))
+        if (!matchesAllWords) return false
       }
 
       return true
     })
     .sort((a, b) => {
       if (sortBy === 'rent_asc') return a.rent - b.rent
+      if (sortBy === 'rent_desc') return b.rent - a.rent
       if (sortBy === 'distance_asc') return a.distance_km - b.distance_km
       return new Date(b.created_at) - new Date(a.created_at)
     })
@@ -105,14 +180,14 @@ export default function BrowseFeed({
       </header>
 
       <div className="max-w-md mx-auto px-4 pt-4 space-y-3">
-        {/* Search Bar */}
+        {/* Smart Multi-Word Search Bar */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by area, PG name, or tag (e.g. AC, Veg)..."
+            placeholder="Search area, metro, PG name, or amenities (e.g. Rohini AC)..."
             className="w-full pl-10 pr-9 py-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
           />
           {searchQuery && (
@@ -127,38 +202,25 @@ export default function BrowseFeed({
           )}
         </div>
 
-        {/* Category Pills + Verified Only Toggle */}
+        {/* Category Pills */}
         <div className="flex flex-wrap items-center gap-2">
           {['All', 'PG', 'Flatmate'].map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategoryFilter(cat)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                 categoryFilter === cat
                   ? 'bg-[#330285] text-white shadow-sm'
                   : 'bg-white text-slate-600 border border-slate-200 hover:border-[#330285]/40'
               }`}
             >
-              {cat === 'All' ? 'All Stays' : cat === 'PG' ? 'PG Rooms' : 'Flatmate'}
+              {cat === 'All' ? 'All Stays' : cat === 'PG' ? 'PG Rooms' : 'Need Flatmate'}
             </button>
           ))}
-
-          <button
-            type="button"
-            onClick={() => setVerifiedOnly(!verifiedOnly)}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
-              verifiedOnly
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
-            }`}
-          >
-            <BadgeCheck className="w-3.5 h-3.5" />
-            Verified Only
-          </button>
         </div>
 
-        {/* Gender, Max Rent & Sort */}
+        {/* Gender, Max Rent & 4-Option Sort */}
         <div className="grid grid-cols-3 gap-2">
           <select
             value={genderFilter}
@@ -189,9 +251,10 @@ export default function BrowseFeed({
             onChange={(e) => setSortBy(e.target.value)}
             className="w-full px-2.5 py-2 text-[11px] font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
           >
-            <option value="newest">Newest</option>
-            <option value="rent_asc">Lowest Rent</option>
-            <option value="distance_asc">Nearest</option>
+            <option value="newest">Latest Posted</option>
+            <option value="rent_asc">Price: Low to High</option>
+            <option value="rent_desc">Price: High to Low</option>
+            <option value="distance_asc">Nearest First</option>
           </select>
         </div>
 
@@ -237,19 +300,13 @@ export default function BrowseFeed({
                   onClick={() => onSelectListing(item)}
                   className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition cursor-pointer"
                 >
-                  {/* Cover Image */}
-                  <div className="relative h-44 bg-[#f3effa]">
-                    {item.image_url ? (
-                      <img
-                        src={item.image_url}
-                        alt={item.title}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[#330285]/30">
-                        <Building2 className="w-12 h-12" />
-                      </div>
-                    )}
+                  {/* Carousel Cover Image */}
+                  <div className="relative h-48 bg-[#f3effa]">
+                    <CardCarousel
+                      images={item.images}
+                      fallbackImage={item.image_url}
+                      title={item.title}
+                    />
 
                     {/* Category Pill */}
                     <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#330285] text-white shadow-sm">
@@ -286,24 +343,24 @@ export default function BrowseFeed({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-3 mt-1.5 text-xs text-slate-600">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-slate-600">
                       <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-[#330285]" />
-                        {item.distance_km} km from campus
+                        <MapPin className="w-3.5 h-3.5 text-[#330285] shrink-0" />
+                        {item.distance_km} km from {item.location_name || 'campus'}
                       </span>
                       <span>•</span>
                       <span>{item.gender}</span>
                     </div>
 
-                    {/* Verified Student Badge & Tags */}
+                    {/* Verified Badge + ALL Amenity Tags */}
                     <div className="flex flex-wrap items-center gap-1.5 mt-3">
                       {item.profiles?.is_verified && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           <BadgeCheck className="w-3.5 h-3.5" />
-                          Verified Student
+                          Verified
                         </span>
                       )}
-                      {item.tags?.slice(0, 3).map((tag, idx) => (
+                      {item.tags?.map((tag, idx) => (
                         <span
                           key={idx}
                           className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#f3effa] text-[#330285]"
