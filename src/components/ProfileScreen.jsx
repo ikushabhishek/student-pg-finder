@@ -58,7 +58,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
 
     if (listingsData) setMyListings(listingsData)
 
-    if (isAdmin) {
+    if (profileData?.role === 'admin') {
       const { data: pendingData } = await supabase
         .from('profiles')
         .select('*')
