@@ -34,8 +34,8 @@ export default function ChatScreen({
         `
         *,
         listing:listings(id, title, rent),
-        sender:profiles!messages_sender_id_fkey(id, full_name, is_verified),
-        receiver:profiles!messages_receiver_id_fkey(id, full_name, is_verified)
+        sender:profiles!messages_sender_id_fkey(id, full_name, is_verified, avatar_url),
+        receiver:profiles!messages_receiver_id_fkey(id, full_name, is_verified, avatar_url)
       `
       )
       .or(`sender_id.eq.${myId},receiver_id.eq.${myId}`)
@@ -173,6 +173,19 @@ export default function ChatScreen({
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
+
+              <div className="w-9 h-9 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center shrink-0 overflow-hidden">
+                {activeChat.otherUser.avatar_url ? (
+                  <img
+                    src={activeChat.otherUser.avatar_url}
+                    alt={activeChat.otherUser.full_name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <User className="w-4 h-4" />
+                )}
+              </div>
+
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-sm font-bold text-slate-900 truncate">
@@ -354,8 +367,16 @@ export default function ChatScreen({
                 }
                 className="bg-white rounded-2xl border border-slate-200 p-3.5 flex items-center gap-3 shadow-sm hover:shadow-md transition cursor-pointer"
               >
-                <div className="w-11 h-11 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center shrink-0">
-                  <User className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center shrink-0 overflow-hidden">
+                  {conv.otherUser.avatar_url ? (
+                    <img
+                      src={conv.otherUser.avatar_url}
+                      alt={conv.otherUser.full_name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User className="w-5 h-5" />
+                  )}
                 </div>
 
                 <div className="flex-1 min-w-0">
