@@ -23,6 +23,7 @@ import {
   Shield,
   ClipboardList,
   Search,
+  Pencil,
 } from 'lucide-react'
 
 export default function ProfileScreen({ session, onSelectListing, onGoToPost }) {
@@ -41,6 +42,14 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [idPreview, setIdPreview] = useState(null)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
+
+  // Edit Profile Modal states
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [avatarFile, setAvatarFile] = useState(null)
+  const [avatarPreview, setAvatarPreview] = useState(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState('')
 
   // In-app Admin Verification Modal states
   const [reviewStudent, setReviewStudent] = useState(null)
@@ -171,6 +180,85 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const openLogsModal = () => {
     setShowLogsModal(true)
     fetchLogs(true, logsFilter, logsSearch)
+  }
+
+  const openEditModal = () => {
+    setEditName(profile?.full_name || '')
+    setAvatarPreview(profile?.avatar_url || null)
+    setAvatarFile(null)
+    setEditError('')
+    setShowEditModal(true)
+  }
+
+  const handleAvatarChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setAvatarFile(file)
+    setAvatarPreview(URL.createObjectURL(file))
+  }
+
+  const handleSaveProfileEdit = async (e) => {
+    e.preventDefault()
+    if (!editName.trim()) {
+      setEditError('Full name cannot be empty.')
+      return
+    }
+    setEditError('')
+    setSavingEdit(true)
+
+    try {
+      let newAvatarUrl = profile?.avatar_url || null
+
+      if (avatarFile) {
+        const cleanName = avatarFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+        const filePath = `${session.user.id}/${Date.now()}-${cleanName}`
+
+        const { error: uploadError } = await supabase.storage
+          .from('avatars')
+          .upload(filePath, avatarFile)
+        if (uploadError) throw uploadError
+
+        const { data: urlData } = supabase.storage
+          .from('avatars')
+          .getPublicUrl(filePath)
+        newAvatarUrl = urlData.publicUrl
+      }
+
+      const updatePayload = {
+        full_name: editName.trim(),
+        avatar_url: newAvatarUrl,
+      }
+
+      // If a verified student edits their profile, require admin re-verification
+      if (!isAdmin) {
+        updatePayload.is_verified = false
+        if (profile?.is_verified || profile?.verification_status === 'verified') {
+          updatePayload.verification_status = 'pending'
+        } else {
+          updatePayload.verification_status =
+            profile?.verification_status || 'unverified'
+        }
+      }
+
+      const { error } = await supabase
+        .from('profiles')
+        .update(updatePayload)
+        .eq('id', session.user.id)
+
+      if (error) throw error
+
+      setShowEditModal(false)
+      if (!isAdmin && profile?.is_verified) {
+        setSaveMsg(
+          'Profile updated! Since you changed your profile details, an admin will re-verify your badge shortly.'
+        )
+      }
+      fetchData()
+    } catch (err) {
+      setEditError(err.message || 'Could not update profile.')
+    } finally {
+      setSavingEdit(false)
+    }
   }
 
   const handleIdFileChange = (e) => {
@@ -366,19 +454,38 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       <div className="max-w-md mx-auto px-4 pt-5 space-y-5">
         {/* Student Identity Card */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-full bg-[#330285] text-white flex items-center justify-center shrink-0">
-              <User className="w-6 h-6" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-full bg-[#330285] text-white flex items-center justify-center shrink-0 overflow-hidden border border-[#330285]/20">
+                {profile?.avatar_url ? (
+                  <img
+                    src={profile.avatar_url}
+                    alt={profile.full_name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <User className="w-6 h-6" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-bold text-slate-900 truncate">
+                  {profile?.full_name || 'CozyGrad Student'}
+                </h2>
+                <p className="text-xs text-slate-500 flex items-center gap-1 truncate mt-0.5">
+                  <Mail className="w-3 h-3 shrink-0" />
+                  {session.user.email}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-base font-bold text-slate-900 truncate">
-                {profile?.full_name || 'CozyGrad Student'}
-              </h2>
-              <p className="text-xs text-slate-500 flex items-center gap-1 truncate mt-0.5">
-                <Mail className="w-3 h-3 shrink-0" />
-                {session.user.email}
-              </p>
-            </div>
+
+            <button
+              type="button"
+              onClick={openEditModal}
+              className="px-2.5 py-1.5 rounded-lg bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Pencil className="w-3 h-3" />
+              Edit
+            </button>
           </div>
 
           <div className="mt-4 pt-3.5 border-t border-slate-100">
@@ -730,6 +837,83 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
         </div>
       </div>
 
+      {/* Edit Profile Modal */}
+      {showEditModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-xl overflow-hidden">
+            <div className="border-b border-slate-200 px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#330285]">Edit Profile</h3>
+              <button
+                type="button"
+                onClick={() => setShowEditModal(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProfileEdit} className="p-5 space-y-4">
+              {editError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {editError}
+                </div>
+              )}
+
+              {!isAdmin && profile?.is_verified && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs leading-relaxed">
+                  <strong>Heads up:</strong> Changing your name or profile picture will pause your Verified Student badge until an admin re-approves it.
+                </div>
+              )}
+
+              <div className="flex flex-col items-center gap-2.5">
+                <div className="w-20 h-20 rounded-full bg-[#330285] text-white flex items-center justify-center overflow-hidden border-2 border-[#330285]/20">
+                  {avatarPreview ? (
+                    <img
+                      src={avatarPreview}
+                      alt="Profile Preview"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User className="w-9 h-9" />
+                  )}
+                </div>
+                <label className="px-3 py-1.5 rounded-lg bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold cursor-pointer">
+                  Change Profile Picture
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarChange}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="w-full py-2.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* In-App Admin Verification Detail Modal */}
       {reviewStudent && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -750,8 +934,23 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
 
             <div className="p-5 space-y-4">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
-                <p><span className="font-semibold text-slate-900">Name:</span> {reviewStudent.full_name}</p>
-                <p><span className="font-semibold text-slate-900">Email:</span> {reviewStudent.email}</p>
+                <div className="flex items-center gap-3 pb-2 mb-2 border-b border-slate-200">
+                  <div className="w-10 h-10 rounded-full bg-[#330285] text-white flex items-center justify-center overflow-hidden shrink-0">
+                    {reviewStudent.avatar_url ? (
+                      <img
+                        src={reviewStudent.avatar_url}
+                        alt={reviewStudent.full_name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <User className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 truncate">{reviewStudent.full_name}</p>
+                    <p className="text-slate-500 truncate">{reviewStudent.email}</p>
+                  </div>
+                </div>
                 <p><span className="font-semibold text-slate-900">College:</span> {reviewStudent.college_name}</p>
                 <p><span className="font-semibold text-slate-900">Course:</span> {reviewStudent.course}</p>
                 <p><span className="font-semibold text-slate-900">Year:</span> {reviewStudent.current_year}</p>
