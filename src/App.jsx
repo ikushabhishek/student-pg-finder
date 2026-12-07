@@ -8,9 +8,9 @@ import ChatScreen from './components/ChatScreen'
 import SavedShortlist from './components/SavedShortlist'
 import ProfileScreen from './components/ProfileScreen'
 import BottomNav from './components/BottomNav'
+import LoadingScreen from './components/LoadingScreen'
 import PasswordStrength, { isPasswordStrong } from './components/PasswordStrength'
 import { Lock, Eye, EyeOff } from 'lucide-react'
-import LoadingScreen from './components/LoadingScreen'
 
 const VALID_TABS = ['home', 'post', 'chats', 'saved', 'profile']
 
@@ -262,12 +262,12 @@ export default function App() {
   }
 
   if (loading) {
-  return <LoadingScreen />
-}
+    return <LoadingScreen />
+  }
 
   if (isResettingPassword) {
     return (
-      <div className="min-h-screen bg-[#f7f5fc] flex items-center justify-center px-5 py-8">
+      <div className="h-dvh w-full overflow-hidden bg-[#f7f5fc] flex items-center justify-center px-5">
         <div className="bg-white rounded-2xl shadow-sm border border-[#330285]/10 p-6 w-full max-w-md">
           <h2 className="text-lg font-bold text-[#330285] mb-1">Set New Password</h2>
           <p className="text-xs text-slate-500 mb-4">
@@ -347,7 +347,6 @@ export default function App() {
     )
   }
 
-  // Guest opened a shared listing link (?listing=<id>) before logging in
   if (!session && selectedListing && !showAuthForGuest) {
     return (
       <ListingDetails
@@ -392,6 +391,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f7f5fc]">
+      <BottomNav
+        activeTab={activeTab}
+        setActiveTab={navigateToTab}
+        savedCount={savedListings.length}
+        unreadCount={unreadCount}
+      />
+
       {activeTab === 'home' && (
         <BrowseFeed
           savedListings={savedListings}
@@ -435,13 +441,6 @@ export default function App() {
           onGoToPost={() => navigateToTab('post')}
         />
       )}
-
-      <BottomNav
-        activeTab={activeTab}
-        setActiveTab={navigateToTab}
-        savedCount={savedListings.length}
-        unreadCount={unreadCount}
-      />
     </div>
   )
 }
