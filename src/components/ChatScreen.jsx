@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import LoadingScreen from './LoadingScreen'
 import {
   generateE2EEKeyPair,
   encryptPrivateKeyWithPin,
@@ -49,7 +50,6 @@ export default function ChatScreen({
   const myId = session.user.id
   const localKeyStorage = `cozygrad_e2ee_priv_${myId}`
 
-  // 1. Load or prompt for user's E2EE Private Key
   useEffect(() => {
     const initKeys = async () => {
       setCheckingKeys(true)
@@ -85,7 +85,6 @@ export default function ChatScreen({
     initKeys()
   }, [myId])
 
-  // Fetch recipient's public_key whenever activeChat opens
   useEffect(() => {
     if (!activeChat?.otherUser?.id) {
       setRecipientPublicKey(null)
@@ -243,17 +242,12 @@ export default function ChatScreen({
   }, [activeChat, messages.length, myPrivateKey])
 
   if (checkingKeys) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f7f5fc] text-[#330285] text-sm">
-        Securing your chats...
-      </div>
-    )
+    return <LoadingScreen message="Securing your encrypted chats..." />
   }
 
-  // PIN Setup or Unlock Screen
   if (pinMode) {
     return (
-      <div className="min-h-screen bg-[#f7f5fc] flex items-center justify-center px-5 pb-24">
+      <div className="h-dvh w-full overflow-hidden bg-[#f7f5fc] flex items-center justify-center px-5 pb-16">
         <div className="bg-white rounded-2xl shadow-sm border border-[#330285]/15 p-6 w-full max-w-md text-center">
           <div className="w-12 h-12 rounded-full bg-[#f3effa] text-[#330285] flex items-center justify-center mx-auto mb-3">
             <Lock className="w-6 h-6" />
@@ -302,7 +296,6 @@ export default function ChatScreen({
     )
   }
 
-  // Group strictly by otherUser.id
   const conversationsMap = new Map()
   messages.forEach((msg) => {
     const otherUser = msg.sender_id === myId ? msg.receiver : msg.sender
@@ -384,8 +377,8 @@ export default function ChatScreen({
     }
 
     return (
-      <div className="min-h-screen bg-[#f7f5fc] flex flex-col">
-        <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
+      <div className="h-dvh w-full overflow-hidden bg-[#f7f5fc] flex flex-col">
+        <header className="shrink-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
           <div className="max-w-md mx-auto flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
@@ -436,87 +429,89 @@ export default function ChatScreen({
           </div>
         </header>
 
-        <div className="flex-1 max-w-md w-full mx-auto px-4 py-4 space-y-2.5 overflow-y-auto pb-36">
-          {sendError && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
-              {sendError}
-            </div>
-          )}
+        <div className="flex-1 overflow-y-auto px-4 py-4">
+          <div className="max-w-md w-full mx-auto space-y-2.5">
+            {sendError && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                {sendError}
+              </div>
+            )}
 
-          {threadMessages.length === 0 ? (
-            <div className="text-center py-12">
-              <MessageCircle className="w-10 h-10 text-[#330285]/30 mx-auto mb-2" />
-              <p className="text-xs text-slate-500">
-                Messages here are End-to-End Encrypted. Say hi!
-              </p>
-            </div>
-          ) : (
-            threadMessages.map((msg, idx) => {
-              const isMine = msg.sender_id === myId
-              const msgTitle =
-                msg.listing?.title || msg.listing_title || 'Listing Inquiry'
-              const prevMsg = idx > 0 ? threadMessages[idx - 1] : null
-              const prevTitle = prevMsg
-                ? prevMsg.listing?.title || prevMsg.listing_title || 'Listing Inquiry'
-                : null
-              const showDivider = msgTitle !== prevTitle
+            {threadMessages.length === 0 ? (
+              <div className="text-center py-12">
+                <MessageCircle className="w-10 h-10 text-[#330285]/30 mx-auto mb-2" />
+                <p className="text-xs text-slate-500">
+                  Messages here are End-to-End Encrypted. Say hi!
+                </p>
+              </div>
+            ) : (
+              threadMessages.map((msg, idx) => {
+                const isMine = msg.sender_id === myId
+                const msgTitle =
+                  msg.listing?.title || msg.listing_title || 'Listing Inquiry'
+                const prevMsg = idx > 0 ? threadMessages[idx - 1] : null
+                const prevTitle = prevMsg
+                  ? prevMsg.listing?.title || prevMsg.listing_title || 'Listing Inquiry'
+                  : null
+                const showDivider = msgTitle !== prevTitle
 
-              const time = new Date(msg.created_at).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })
+                const time = new Date(msg.created_at).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
 
-              return (
-                <div key={msg.id}>
-                  {showDivider && (
-                    <div className="flex justify-center my-3">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f3effa] text-[#330285] text-[11px] font-semibold border border-[#330285]/15">
-                        <Home className="w-3 h-3 shrink-0" />
-                        Regarding: {msgTitle}
-                      </span>
-                    </div>
-                  )}
+                return (
+                  <div key={msg.id}>
+                    {showDivider && (
+                      <div className="flex justify-center my-3">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f3effa] text-[#330285] text-[11px] font-semibold border border-[#330285]/15">
+                          <Home className="w-3 h-3 shrink-0" />
+                          Regarding: {msgTitle}
+                        </span>
+                      </div>
+                    )}
 
-                  <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
-                    <div
-                      className={`max-w-[78%] px-3.5 py-2.5 rounded-2xl text-sm shadow-xs ${
-                        isMine
-                          ? 'bg-[#330285] text-white rounded-br-sm'
-                          : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
-                      }`}
-                    >
-                      <p className="leading-snug whitespace-pre-wrap break-words">
-                        {msg.decryptedContent}
-                      </p>
+                    <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                       <div
-                        className={`flex items-center justify-end gap-1 text-[10px] mt-1 ${
-                          isMine ? 'text-white/75' : 'text-slate-400'
+                        className={`max-w-[78%] px-3.5 py-2.5 rounded-2xl text-sm shadow-xs ${
+                          isMine
+                            ? 'bg-[#330285] text-white rounded-br-sm'
+                            : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                         }`}
                       >
-                        <span>{time}</span>
-                        {isMine &&
-                          (msg.is_read ? (
-                            <CheckCheck
-                              className="w-3.5 h-3.5 text-sky-300"
-                              aria-label="Read"
-                            />
-                          ) : (
-                            <Check
-                              className="w-3.5 h-3.5 text-white/70"
-                              aria-label="Delivered"
-                            />
-                          ))}
+                        <p className="leading-snug whitespace-pre-wrap break-words">
+                          {msg.decryptedContent}
+                        </p>
+                        <div
+                          className={`flex items-center justify-end gap-1 text-[10px] mt-1 ${
+                            isMine ? 'text-white/75' : 'text-slate-400'
+                          }`}
+                        >
+                          <span>{time}</span>
+                          {isMine &&
+                            (msg.is_read ? (
+                              <CheckCheck
+                                className="w-3.5 h-3.5 text-sky-300"
+                                aria-label="Read"
+                              />
+                            ) : (
+                              <Check
+                                className="w-3.5 h-3.5 text-white/70"
+                                aria-label="Delivered"
+                              />
+                            ))}
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              )
-            })
-          )}
-          <div ref={bottomRef} />
+                )
+              })
+            )}
+            <div ref={bottomRef} />
+          </div>
         </div>
 
-        <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30">
+        <div className="shrink-0 bg-white border-t border-slate-200 z-30">
           {activeChat.listing?.title && (
             <div className="bg-[#f3effa] px-4 py-1.5 text-center border-b border-[#330285]/10">
               <p className="text-[11px] font-semibold text-[#330285] truncate max-w-md mx-auto">

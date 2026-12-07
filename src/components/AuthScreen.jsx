@@ -112,12 +112,12 @@ export default function AuthScreen() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f7f5fc] flex flex-col justify-center px-5 py-8">
-      <div className="w-full max-w-md mx-auto">
+    <div className="h-dvh w-full overflow-hidden bg-[#f7f5fc] flex flex-col justify-center px-5">
+      <div className="w-full max-w-md mx-auto max-h-[94dvh] overflow-y-auto py-2">
         {/* App Header */}
-        <div className="text-center mb-7">
+        <div className="text-center mb-6">
           <img
-            src="/favicon.svg"
+            src="/cozygrad-favicon.svg"
             alt="CozyGrad Logo"
             className="w-16 h-16 mx-auto mb-3 rounded-full shadow-md"
           />

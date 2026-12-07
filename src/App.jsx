@@ -10,6 +10,7 @@ import ProfileScreen from './components/ProfileScreen'
 import BottomNav from './components/BottomNav'
 import PasswordStrength, { isPasswordStrong } from './components/PasswordStrength'
 import { Lock, Eye, EyeOff } from 'lucide-react'
+import LoadingScreen from './components/LoadingScreen'
 
 const VALID_TABS = ['home', 'post', 'chats', 'saved', 'profile']
 
@@ -261,12 +262,8 @@ export default function App() {
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f7f5fc] text-[#330285] text-sm font-medium">
-        Loading CozyGrad...
-      </div>
-    )
-  }
+  return <LoadingScreen />
+}
 
   if (isResettingPassword) {
     return (
