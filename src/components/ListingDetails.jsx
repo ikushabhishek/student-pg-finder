@@ -25,6 +25,8 @@ export default function ListingDetails({
   const [copied, setCopied] = useState(false)
   const [photoIndex, setPhotoIndex] = useState(0)
 
+  const isGuest = !currentUserId
+
   const photos =
     listing.images && listing.images.length > 0
       ? listing.images
@@ -33,10 +35,11 @@ export default function ListingDetails({
       : []
 
   const handleShare = async () => {
+    const shareUrl = `${window.location.origin}/?listing=${listing.id}`
     const shareData = {
       title: `${listing.title} - CozyGrad`,
       text: `Check out this ${listing.category === 'PG' ? 'PG Room' : 'Flatmate'} on CozyGrad: ${listing.title} (₹${listing.rent}/mo, ${listing.distance_km} km from ${listing.location_name || 'campus'})`,
-      url: window.location.href,
+      url: shareUrl,
     }
 
     if (navigator.share) {
@@ -46,7 +49,7 @@ export default function ListingDetails({
         // User cancelled share sheet
       }
     } else {
-      await navigator.clipboard.writeText(`${shareData.text} - ${shareData.url}`)
+      await navigator.clipboard.writeText(`${shareData.text} - ${shareUrl}`)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     }
@@ -63,7 +66,7 @@ export default function ListingDetails({
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#330285] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back
+            {isGuest ? 'Join CozyGrad' : 'Back'}
           </button>
 
           <div className="flex items-center gap-2">
@@ -288,7 +291,7 @@ export default function ListingDetails({
               className="flex-1 py-3 px-4 bg-[#330285] hover:bg-[#260166] text-white text-sm font-semibold rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <MessageCircle className="w-4 h-4" />
-              Message Student
+              {isGuest ? 'Sign In to Message Student' : 'Message Student'}
             </button>
           )}
         </div>

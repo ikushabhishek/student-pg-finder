@@ -11,11 +11,26 @@ import BottomNav from './components/BottomNav'
 import PasswordStrength, { isPasswordStrong } from './components/PasswordStrength'
 import { Lock, Eye, EyeOff } from 'lucide-react'
 
+const VALID_TABS = ['home', 'post', 'chats', 'saved', 'profile']
+
+function getUrlState() {
+  const params = new URLSearchParams(window.location.search)
+  const tabParam = params.get('tab')
+  const listingId = params.get('listing')
+  return {
+    tab: VALID_TABS.includes(tabParam) ? tabParam : 'home',
+    listingId: listingId || null,
+  }
+}
+
 export default function App() {
+  const initialUrl = getUrlState()
+
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('home')
+  const [activeTab, setActiveTab] = useState(initialUrl.tab)
   const [selectedListing, setSelectedListing] = useState(null)
+  const [showAuthForGuest, setShowAuthForGuest] = useState(false)
   const [activeChat, setActiveChat] = useState(null)
   const [unreadCount, setUnreadCount] = useState(0)
   const [savedListings, setSavedListings] = useState([])
@@ -60,7 +75,6 @@ export default function App() {
 
     const cacheKey = `cozygrad_saved_${userId}`
 
-    // Load per-user offline cache first
     try {
       const cached = localStorage.getItem(cacheKey)
       setSavedListings(cached ? JSON.parse(cached) : [])
@@ -68,10 +82,9 @@ export default function App() {
       setSavedListings([])
     }
 
-    // Sync live from Supabase
     const { data, error } = await supabase
       .from('saved_listings')
-      .select('listing_id, listings(*, profiles(full_name, is_verified))')
+      .select('listing_id, listings(*, profiles(full_name, is_verified, avatar_url))')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
 
@@ -82,8 +95,31 @@ export default function App() {
     }
   }
 
+  const fetchListingById = async (listingId) => {
+    if (!listingId) {
+      setSelectedListing(null)
+      return
+    }
+    const { data, error } = await supabase
+      .from('listings')
+      .select('*, profiles(full_name, is_verified, avatar_url)')
+      .eq('id', listingId)
+      .single()
+
+    if (!error && data) {
+      setSelectedListing(data)
+    } else {
+      setSelectedListing(null)
+    }
+  }
+
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const init = async () => {
+      const [{ data: { session } }] = await Promise.all([
+        supabase.auth.getSession(),
+        initialUrl.listingId ? fetchListingById(initialUrl.listingId) : Promise.resolve(),
+      ])
+
       setSession(session)
       if (session?.user) {
         ensureProfile(session.user)
@@ -91,7 +127,9 @@ export default function App() {
         fetchSavedListings(session.user.id)
       }
       setLoading(false)
-    })
+    }
+
+    init()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session)
@@ -99,6 +137,7 @@ export default function App() {
         setIsResettingPassword(true)
       }
       if (session?.user) {
+        setShowAuthForGuest(false)
         ensureProfile(session.user)
         fetchUnreadCount(session.user.id)
         fetchSavedListings(session.user.id)
@@ -106,12 +145,48 @@ export default function App() {
         setSavedListings([])
         setUnreadCount(0)
         setActiveChat(null)
-        setSelectedListing(null)
       }
     })
 
-    return () => subscription.unsubscribe()
+    const handlePopState = () => {
+      const urlState = getUrlState()
+      setActiveTab(urlState.tab)
+      setActiveChat(null)
+      setShowAuthForGuest(false)
+      if (urlState.listingId) {
+        fetchListingById(urlState.listingId)
+      } else {
+        setSelectedListing(null)
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState)
+
+    return () => {
+      subscription.unsubscribe()
+      window.removeEventListener('popstate', handlePopState)
+    }
   }, [])
+
+  const navigateToTab = (tab) => {
+    setSelectedListing(null)
+    setActiveChat(null)
+    setActiveTab(tab)
+    const nextUrl = tab === 'home' ? '/' : `/?tab=${tab}`
+    window.history.pushState({}, '', nextUrl)
+  }
+
+  const openListing = (listing) => {
+    setSelectedListing(listing)
+    setShowAuthForGuest(false)
+    window.history.pushState({}, '', `/?listing=${listing.id}`)
+  }
+
+  const closeListing = () => {
+    setSelectedListing(null)
+    const nextUrl = activeTab === 'home' ? '/' : `/?tab=${activeTab}`
+    window.history.pushState({}, '', nextUrl)
+  }
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault()
@@ -138,7 +213,10 @@ export default function App() {
   }
 
   const handleToggleSave = async (listing) => {
-    if (!session?.user) return
+    if (!session?.user) {
+      setShowAuthForGuest(true)
+      return
+    }
     const userId = session.user.id
     const cacheKey = `cozygrad_saved_${userId}`
     const exists = savedListings.some((item) => item.id === listing.id)
@@ -164,14 +242,20 @@ export default function App() {
   }
 
   const handleStartChat = (listing) => {
+    if (!session?.user) {
+      setShowAuthForGuest(true)
+      return
+    }
     setSelectedListing(null)
     setActiveTab('chats')
+    window.history.pushState({}, '', '/?tab=chats')
     setActiveChat({
       listing: { id: listing.id, title: listing.title, rent: listing.rent },
       otherUser: {
         id: listing.user_id,
         full_name: listing.profiles?.full_name || 'CozyGrad Student',
         is_verified: listing.profiles?.is_verified || false,
+        avatar_url: listing.profiles?.avatar_url || null,
       },
     })
   }
@@ -266,6 +350,20 @@ export default function App() {
     )
   }
 
+  // Guest opened a shared listing link (?listing=<id>) before logging in
+  if (!session && selectedListing && !showAuthForGuest) {
+    return (
+      <ListingDetails
+        listing={selectedListing}
+        currentUserId={null}
+        isSaved={false}
+        onToggleSave={() => setShowAuthForGuest(true)}
+        onStartChat={() => setShowAuthForGuest(true)}
+        onBack={() => setShowAuthForGuest(true)}
+      />
+    )
+  }
+
   if (!session) {
     return <AuthScreen />
   }
@@ -278,7 +376,7 @@ export default function App() {
         isSaved={savedListings.some((item) => item.id === selectedListing.id)}
         onToggleSave={handleToggleSave}
         onStartChat={handleStartChat}
-        onBack={() => setSelectedListing(null)}
+        onBack={closeListing}
       />
     )
   }
@@ -301,16 +399,16 @@ export default function App() {
         <BrowseFeed
           savedListings={savedListings}
           onToggleSave={handleToggleSave}
-          onSelectListing={(item) => setSelectedListing(item)}
-          onGoToPost={() => setActiveTab('post')}
+          onSelectListing={openListing}
+          onGoToPost={() => navigateToTab('post')}
         />
       )}
 
       {activeTab === 'post' && (
         <PostListing
           session={session}
-          onPostSuccess={() => setActiveTab('home')}
-          onGoToProfile={() => setActiveTab('profile')}
+          onPostSuccess={() => navigateToTab('home')}
+          onGoToProfile={() => navigateToTab('profile')}
         />
       )}
 
@@ -328,22 +426,22 @@ export default function App() {
         <SavedShortlist
           savedListings={savedListings}
           onToggleSave={handleToggleSave}
-          onSelectListing={(item) => setSelectedListing(item)}
-          onGoToHome={() => setActiveTab('home')}
+          onSelectListing={openListing}
+          onGoToHome={() => navigateToTab('home')}
         />
       )}
 
       {activeTab === 'profile' && (
         <ProfileScreen
           session={session}
-          onSelectListing={(item) => setSelectedListing(item)}
-          onGoToPost={() => setActiveTab('post')}
+          onSelectListing={openListing}
+          onGoToPost={() => navigateToTab('post')}
         />
       )}
 
       <BottomNav
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={navigateToTab}
         savedCount={savedListings.length}
         unreadCount={unreadCount}
       />
