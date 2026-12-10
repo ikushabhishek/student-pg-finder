@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { Bookmark, MapPin, Trash2, Building2, Clock } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Bookmark, MapPin, Navigation, Trash2, Building2, Clock } from 'lucide-react'
 import ConfirmModal from './ConfirmModal'
 import { formatPostedTime } from '../utils/timeAgo'
+import { getListingDistance } from '../utils/distance'
 
 export default function SavedShortlist({
   savedListings,
@@ -10,6 +11,23 @@ export default function SavedShortlist({
   onGoToHome,
 }) {
   const [itemToRemove, setItemToRemove] = useState(null)
+  const [userLocation, setUserLocation] = useState(null)
+
+  useEffect(() => {
+    if (!navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        })
+      },
+      () => {
+        setUserLocation(null)
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    )
+  }, [])
 
   return (
     <div className="pb-24 md:pb-12">
@@ -48,71 +66,87 @@ export default function SavedShortlist({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {savedListings.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => onSelectListing(item)}
-                className="bg-white rounded-2xl border border-slate-200 p-3 flex gap-3 shadow-sm hover:shadow-md transition cursor-pointer"
-              >
-                <div className="w-24 h-24 rounded-xl bg-[#f3effa] overflow-hidden shrink-0">
-                  {item.image_url ? (
-                    <img
-                      src={item.image_url}
-                      alt={item.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[#330285]/30">
-                      <Building2 className="w-8 h-8" />
-                    </div>
-                  )}
-                </div>
+            {savedListings.map((item) => {
+              const distInfo = getListingDistance(item, userLocation)
+              const compactDistance = distInfo.isLive
+                ? `${distInfo.km.toFixed(1)} km`
+                : `${item.distance_km} km`
 
-                <div className="flex-1 min-w-0 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#330285] bg-[#f3effa] px-2 py-0.5 rounded">
-                        {item.category === 'PG' ? 'PG Room' : 'Flatmate'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setItemToRemove(item)
-                        }}
-                        className="p-1 text-slate-400 hover:text-red-500 cursor-pointer"
-                        aria-label="Remove from saved"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <h3 className="text-sm font-bold text-slate-900 truncate mt-1">
-                      {item.title}
-                    </h3>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between text-xs mt-1.5">
-                      <span className="font-bold text-[#330285]">
-                        ₹{item.rent.toLocaleString('en-IN')}/mo
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-slate-500">
-                        <MapPin className="w-3 h-3" />
-                        {item.distance_km} km
-                      </span>
-                    </div>
-
-                    {item.created_at && (
-                      <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1 truncate">
-                        <Clock className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{formatPostedTime(item.created_at)}</span>
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => onSelectListing(item)}
+                  className="bg-white rounded-2xl border border-slate-200 p-3 flex gap-3 shadow-sm hover:shadow-md transition cursor-pointer"
+                >
+                  <div className="w-24 h-24 rounded-xl bg-[#f3effa] overflow-hidden shrink-0">
+                    {item.image_url ? (
+                      <img
+                        src={item.image_url}
+                        alt={item.title}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[#330285]/30">
+                        <Building2 className="w-8 h-8" />
                       </div>
                     )}
                   </div>
+
+                  <div className="flex-1 min-w-0 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[#330285] bg-[#f3effa] px-2 py-0.5 rounded">
+                          {item.category === 'PG' ? 'PG Room' : 'Flatmate'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setItemToRemove(item)
+                          }}
+                          className="p-1 text-slate-400 hover:text-red-500 cursor-pointer"
+                          aria-label="Remove from saved"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <h3 className="text-sm font-bold text-slate-900 truncate mt-1">
+                        {item.title}
+                      </h3>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between text-xs mt-1.5">
+                        <span className="font-bold text-[#330285]">
+                          ₹{item.rent.toLocaleString('en-IN')}/mo
+                        </span>
+                        <span
+                          title={distInfo.label}
+                          className={`inline-flex items-center gap-1 ${
+                            distInfo.isLive ? 'text-[#330285] font-medium' : 'text-slate-500'
+                          }`}
+                        >
+                          {distInfo.isLive ? (
+                            <Navigation className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <MapPin className="w-3 h-3 shrink-0" />
+                          )}
+                          {compactDistance}
+                        </span>
+                      </div>
+
+                      {item.created_at && (
+                        <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1 truncate">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{formatPostedTime(item.created_at)}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

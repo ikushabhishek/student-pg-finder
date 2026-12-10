@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import ConfirmModal from './ConfirmModal'
 import { formatPostedTime } from '../utils/timeAgo'
+import { getListingDistance } from '../utils/distance'
 import {
   ArrowLeft,
   Bookmark,
   Share2,
   MapPin,
+  Navigation,
   BadgeCheck,
   MessageCircle,
   Building2,
@@ -30,9 +32,33 @@ export default function ListingDetails({
   const [copied, setCopied] = useState(false)
   const [photoIndex, setPhotoIndex] = useState(0)
   const [showUnsaveConfirm, setShowUnsaveConfirm] = useState(false)
+  const [userLocation, setUserLocation] = useState(null)
+
+  useEffect(() => {
+    if (!navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        })
+      },
+      () => {
+        setUserLocation(null)
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    )
+  }, [])
 
   const isGuest = !currentUserId
   const isOwner = listing.user_id === currentUserId
+  const distInfo = getListingDistance(listing, userLocation)
+
+  const mapsHref =
+    listing.maps_url ||
+    (listing.latitude != null && listing.longitude != null
+      ? `https://www.google.com/maps?q=${listing.latitude},${listing.longitude}`
+      : null)
 
   const photos =
     listing.images && listing.images.length > 0
@@ -225,10 +251,24 @@ export default function ListingDetails({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-100 text-xs text-slate-600">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <MapPin className="w-4 h-4 text-[#330285] shrink-0" />
-                  {listing.distance_km} km from {listing.location_name || 'campus'}
+                <span
+                  className={`inline-flex items-center gap-1 font-medium ${
+                    distInfo.isLive ? 'text-[#330285]' : ''
+                  }`}
+                >
+                  {distInfo.isLive ? (
+                    <Navigation className="w-4 h-4 text-[#330285] shrink-0" />
+                  ) : (
+                    <MapPin className="w-4 h-4 text-[#330285] shrink-0" />
+                  )}
+                  {distInfo.label}
                 </span>
+                {distInfo.isLive && listing.location_name && (
+                  <>
+                    <span>•</span>
+                    <span>Near {listing.location_name}</span>
+                  </>
+                )}
                 <span>•</span>
                 <span className="font-medium">Preferred: {listing.gender}</span>
               </div>
@@ -240,9 +280,9 @@ export default function ListingDetails({
                 </div>
               )}
 
-              {listing.maps_url && (
+              {mapsHref && (
                 <a
-                  href={listing.maps_url}
+                  href={mapsHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-3 w-full py-2.5 px-3 rounded-xl bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"

@@ -1,6 +1,19 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { Upload, X, CheckCircle2, Lock, Clock, ShieldAlert, MapPin, ArrowLeft } from 'lucide-react'
+import { parseCoordsFromMapsInput } from '../utils/distance'
+import {
+    Upload,
+    X,
+    CheckCircle2,
+    Lock,
+    Clock,
+    ShieldAlert,
+    MapPin,
+    ArrowLeft,
+    Navigation,
+    Loader2,
+    ExternalLink,
+} from 'lucide-react'
 
 const AVAILABLE_TAGS = [
     'Wi-Fi',
@@ -60,6 +73,10 @@ export default function PostListing({
     const [locationName, setLocationName] = useState('')
     const [distanceKm, setDistanceKm] = useState('')
     const [mapsUrl, setMapsUrl] = useState('')
+    const [latitude, setLatitude] = useState('')
+    const [longitude, setLongitude] = useState('')
+    const [locating, setLocating] = useState(false)
+    const [locationHint, setLocationHint] = useState('')
     const [gender, setGender] = useState('Boys')
     const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
     const [description, setDescription] = useState('')
@@ -84,6 +101,17 @@ export default function PostListing({
                     : ''
             )
             setMapsUrl(editingListing.maps_url || '')
+            setLatitude(
+                editingListing.latitude !== undefined && editingListing.latitude !== null
+                    ? String(editingListing.latitude)
+                    : ''
+            )
+            setLongitude(
+                editingListing.longitude !== undefined && editingListing.longitude !== null
+                    ? String(editingListing.longitude)
+                    : ''
+            )
+            setLocationHint('')
             setGender(editingListing.gender || 'Boys')
             setSelectedTags(editingListing.tags || [])
             setDescription(editingListing.description || '')
@@ -103,6 +131,9 @@ export default function PostListing({
             setLocationName('')
             setDistanceKm('')
             setMapsUrl('')
+            setLatitude('')
+            setLongitude('')
+            setLocationHint('')
             setGender('Boys')
             setSelectedTags(['Wi-Fi'])
             setDescription('')
@@ -134,6 +165,105 @@ export default function PostListing({
     const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)
     const totalMB = (totalBytes / (1024 * 1024)).toFixed(1)
 
+    const handleMapsUrlChange = async (val) => {
+        setMapsUrl(val)
+        const trimmed = val.trim()
+
+        // 1. Instant extraction for full Google Maps URLs
+        const parsed = parseCoordsFromMapsInput(trimmed)
+        if (parsed) {
+            setLatitude(parsed.lat.toFixed(6))
+            setLongitude(parsed.lng.toFixed(6))
+            setLocationHint('Coordinates automatically extracted from Google Maps link.')
+            return
+        }
+
+        // 2. Server-side resolution for shortened maps.app.goo.gl / goo.gl/maps links
+        if (/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(trimmed)) {
+            setLocating(true)
+            setLocationHint('Resolving shortened Google Maps link...')
+            try {
+                const res = await fetch(`/api/resolve-map?url=${encodeURIComponent(trimmed)}`)
+                if (!res.ok) throw new Error('Could not resolve link')
+                const data = await res.json()
+                if (typeof data.lat === 'number' && typeof data.lng === 'number') {
+                    setLatitude(data.lat.toFixed(6))
+                    setLongitude(data.lng.toFixed(6))
+                    setLocationHint('Coordinates extracted from Google Maps short link!')
+                } else {
+                    setLocationHint(
+                        'Could not extract coordinates from this short link. Use Detect My GPS or paste coordinates below.'
+                    )
+                }
+            } catch {
+                setLocationHint(
+                    'Short link auto-resolve works once deployed on Cloudflare Pages. Use Detect My GPS or paste coordinates below.'
+                )
+            } finally {
+                setLocating(false)
+            }
+        }
+    }
+
+    const handleLatitudeInput = (val) => {
+        // Support pasting "28.6863, 77.2217" directly into Latitude
+        const parsed = parseCoordsFromMapsInput(val)
+        if (parsed && val.includes(',')) {
+            setLatitude(parsed.lat.toFixed(6))
+            setLongitude(parsed.lng.toFixed(6))
+            setLocationHint('Coordinates parsed from pasted value.')
+            return
+        }
+        setLatitude(val)
+    }
+
+    const handleUseCurrentLocation = () => {
+        if (!navigator.geolocation) {
+            setLocationHint(
+                'Geolocation is not supported by your browser. Please paste coordinates manually.'
+            )
+            return
+        }
+
+        setLocating(true)
+        setLocationHint('')
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                setLatitude(pos.coords.latitude.toFixed(6))
+                setLongitude(pos.coords.longitude.toFixed(6))
+                setLocationHint('GPS coordinates captured from your current location.')
+                setLocating(false)
+            },
+            (err) => {
+                if (err.code === 1) {
+                    setLocationHint(
+                        'Location permission denied. Paste a Google Maps URL or enter Latitude & Longitude manually.'
+                    )
+                } else {
+                    setLocationHint(
+                        'Could not detect GPS location. Please try again or enter coordinates manually.'
+                    )
+                }
+                setLocating(false)
+            },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        )
+    }
+
+    const hasValidCoords = () => {
+        if (latitude === '' || longitude === '') return false
+        const lat = Number(latitude)
+        const lng = Number(longitude)
+        return (
+            Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            lat >= -90 &&
+            lat <= 90 &&
+            lng >= -180 &&
+            lng <= 180
+        )
+    }
+
     const toggleTag = (tag) => {
         setSelectedTags((prev) =>
             prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
@@ -152,14 +282,18 @@ export default function PostListing({
 
         for (const file of picked) {
             if (!ALLOWED_TYPES.includes(file.type)) {
-                setErrorMsg(`"${file.name}" is not supported. Please upload only JPG, PNG, or WebP images.`)
+                setErrorMsg(
+                    `"${file.name}" is not supported. Please upload only JPG, PNG, or WebP images.`
+                )
                 return
             }
         }
 
         const newBytes = picked.reduce((sum, f) => sum + f.size, 0)
         if (totalBytes + newBytes > MAX_TOTAL_BYTES) {
-            setErrorMsg('Total photo size exceeds the 20 MB limit. Please remove or compress some photos.')
+            setErrorMsg(
+                'Total photo size exceeds the 20 MB limit. Please remove or compress some photos.'
+            )
             return
         }
 
@@ -186,6 +320,13 @@ export default function PostListing({
     const handleSubmit = async (e) => {
         e.preventDefault()
         setErrorMsg('')
+
+        if (!hasValidCoords()) {
+            setErrorMsg(
+                'Exact property coordinates are required so students can sort by nearest distance. Use "Detect My GPS" or paste coordinates.'
+            )
+            return
+        }
 
         if (totalPhotoCount === 0) {
             setErrorMsg('Please keep or upload at least 1 room photo before saving.')
@@ -229,6 +370,8 @@ export default function PostListing({
                 location_name: locationName.trim(),
                 distance_km: Number(distanceKm),
                 maps_url: mapsUrl.trim() || null,
+                latitude: Number(latitude),
+                longitude: Number(longitude),
                 gender,
                 tags: selectedTags,
                 description: description.trim(),
@@ -305,7 +448,9 @@ export default function PostListing({
             <div className="pb-24 md:pb-12">
                 <header className="md:hidden sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
                     <div className="max-w-md mx-auto">
-                        <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
+                        <h1 className="text-base font-bold text-[#330285]">
+                            Post a Stay or Flatmate
+                        </h1>
                         <p className="text-[11px] text-slate-500">
                             Verified active students only
                         </p>
@@ -441,10 +586,11 @@ export default function PostListing({
                                         key={option.value}
                                         type="button"
                                         onClick={() => setCategory(option.value)}
-                                        className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer ${category === option.value
+                                        className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                                            category === option.value
                                                 ? 'bg-[#330285] text-white border-[#330285] shadow-sm'
                                                 : 'bg-white text-slate-700 border-slate-200'
-                                            }`}
+                                        }`}
                                     >
                                         {option.label}
                                     </button>
@@ -462,10 +608,11 @@ export default function PostListing({
                                         key={g}
                                         type="button"
                                         onClick={() => setGender(g)}
-                                        className={`py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${gender === g
+                                        className={`py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                                            gender === g
                                                 ? 'bg-[#330285] text-white border-[#330285]'
                                                 : 'bg-white text-slate-700 border-slate-200'
-                                            }`}
+                                        }`}
                                     >
                                         {g}
                                     </button>
@@ -506,7 +653,7 @@ export default function PostListing({
 
                         <div>
                             <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                                Distance (km)
+                                Fallback Distance (km)
                             </label>
                             <input
                                 type="number"
@@ -525,7 +672,7 @@ export default function PostListing({
                         {/* Landmark / Area (Distance From) */}
                         <div>
                             <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                                Area / Landmark (Distance Measured From)
+                                Area / Landmark (Fallback Distance From)
                             </label>
                             <div className="relative">
                                 <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -548,14 +695,88 @@ export default function PostListing({
                             <input
                                 type="url"
                                 value={mapsUrl}
-                                onChange={(e) => setMapsUrl(e.target.value)}
+                                onChange={(e) => handleMapsUrlChange(e.target.value)}
                                 placeholder="https://maps.app.goo.gl/..."
                                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
                             />
                             <p className="text-[11px] text-slate-500 mt-1">
-                                Share the Google Maps pin link so students can check the exact route.
+                                Paste any Google Maps link (including maps.app.goo.gl) to auto-fill coordinates.
                             </p>
                         </div>
+                    </div>
+
+                    {/* Mandatory Exact Coordinates Section */}
+                    <div className="p-4 rounded-2xl bg-[#f7f5fc] border border-[#330285]/15 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <p className="text-sm font-semibold text-slate-800">
+                                    Exact Property Coordinates <span className="text-red-500">*</span>
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                    Required for real-time distance calculation when students filter by Nearest.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleUseCurrentLocation}
+                                disabled={locating}
+                                className="px-3.5 py-2 rounded-xl bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                                {locating ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                    <Navigation className="w-3.5 h-3.5" />
+                                )}
+                                {locating ? 'Detecting...' : 'Detect My GPS'}
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                                    Latitude
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={latitude}
+                                    onChange={(e) => handleLatitudeInput(e.target.value)}
+                                    placeholder="e.g., 28.686274"
+                                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                                    Longitude
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={longitude}
+                                    onChange={(e) => setLongitude(e.target.value)}
+                                    placeholder="e.g., 77.221783"
+                                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                                />
+                            </div>
+                        </div>
+
+                        {locationHint && (
+                            <p className="text-[11px] text-[#330285] font-medium">
+                                {locationHint}
+                            </p>
+                        )}
+
+                        {hasValidCoords() && (
+                            <a
+                                href={`https://www.google.com/maps?q=${Number(latitude)},${Number(longitude)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#330285] hover:underline"
+                            >
+                                <ExternalLink className="w-3 h-3" />
+                                Verify pin on Google Maps
+                            </a>
+                        )}
                     </div>
 
                     <div>
@@ -570,10 +791,11 @@ export default function PostListing({
                                         key={tag}
                                         type="button"
                                         onClick={() => toggleTag(tag)}
-                                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer ${active
+                                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition cursor-pointer ${
+                                            active
                                                 ? 'bg-[#330285] text-white border-[#330285]'
                                                 : 'bg-white text-slate-600 border-slate-200 hover:border-[#330285]/40'
-                                            }`}
+                                        }`}
                                     >
                                         {tag}
                                     </button>

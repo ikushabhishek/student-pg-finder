@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import ConfirmModal from './ConfirmModal'
 import { formatPostedTime } from '../utils/timeAgo'
+import { getListingDistance } from '../utils/distance'
 import {
   MapPin,
   Bookmark,
@@ -13,6 +14,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Navigation,
+  Loader2,
 } from 'lucide-react'
 
 function CardCarousel({ images, fallbackImage, title }) {
@@ -93,6 +96,33 @@ export default function BrowseFeed({
   const [sortBy, setSortBy] = useState('newest')
   const [itemToUnsave, setItemToUnsave] = useState(null)
 
+  // Real-time user geolocation states
+  const [userLocation, setUserLocation] = useState(null) // { lat, lng } | null
+  const [locationStatus, setLocationStatus] = useState('idle') // 'idle' | 'requesting' | 'granted' | 'denied' | 'unsupported'
+
+  const requestUserLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationStatus('unsupported')
+      return
+    }
+
+    setLocationStatus('requesting')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        })
+        setLocationStatus('granted')
+      },
+      () => {
+        setUserLocation(null)
+        setLocationStatus('denied')
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    )
+  }
+
   const fetchListings = async () => {
     setLoading(true)
     const { data, error } = await supabase
@@ -108,7 +138,15 @@ export default function BrowseFeed({
 
   useEffect(() => {
     fetchListings()
+    requestUserLocation()
   }, [])
+
+  const handleSortChange = (nextSort) => {
+    setSortBy(nextSort)
+    if (nextSort === 'distance_asc' && !userLocation && locationStatus !== 'requesting') {
+      requestUserLocation()
+    }
+  }
 
   const resetFilters = () => {
     setSearchQuery('')
@@ -145,10 +183,14 @@ export default function BrowseFeed({
 
       return true
     })
+    .map((item) => ({
+      ...item,
+      _dist: getListingDistance(item, userLocation),
+    }))
     .sort((a, b) => {
       if (sortBy === 'rent_asc') return a.rent - b.rent
       if (sortBy === 'rent_desc') return b.rent - a.rent
-      if (sortBy === 'distance_asc') return a.distance_km - b.distance_km
+      if (sortBy === 'distance_asc') return a._dist.km - b._dist.km
       return new Date(b.created_at) - new Date(a.created_at)
     })
 
@@ -275,7 +317,7 @@ export default function BrowseFeed({
 
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
+              onChange={(e) => handleSortChange(e.target.value)}
               className="w-full md:w-48 px-2.5 py-2 text-[11px] md:text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
             >
               <option value="newest">Latest Posted</option>
@@ -283,6 +325,48 @@ export default function BrowseFeed({
               <option value="rent_desc">Price: High to Low</option>
               <option value="distance_asc">Nearest First</option>
             </select>
+          </div>
+
+          {/* Live Location Status Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+            {locationStatus === 'granted' && (
+              <div className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+                <Navigation className="w-3.5 h-3.5 shrink-0" />
+                <span>Live location active — distances calculated from your position.</span>
+                <button
+                  type="button"
+                  onClick={requestUserLocation}
+                  className="underline hover:text-emerald-900 ml-1 cursor-pointer"
+                >
+                  Update
+                </button>
+              </div>
+            )}
+
+            {locationStatus === 'requesting' && (
+              <div className="inline-flex items-center gap-1.5 text-[#330285] font-medium">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Detecting your location for real-time distances...</span>
+              </div>
+            )}
+
+            {(locationStatus === 'denied' || locationStatus === 'unsupported') && (
+              <div className="inline-flex flex-wrap items-center gap-1.5 text-slate-500">
+                <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>
+                  Location permission off — showing default distances from publisher landmarks.
+                </span>
+                {locationStatus === 'denied' && (
+                  <button
+                    type="button"
+                    onClick={requestUserLocation}
+                    className="font-semibold text-[#330285] hover:underline cursor-pointer"
+                  >
+                    Enable Live Location
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -320,13 +404,21 @@ export default function BrowseFeed({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
-            {filteredListings.map((item) => {
+            {filteredListings.map((item, idx) => {
               const saved = isSaved(item.id)
+              const distInfo = item._dist
+              const isNearestWinner =
+                idx === 0 && sortBy === 'distance_asc' && distInfo.isLive
+
               return (
                 <div
                   key={item.id}
                   onClick={() => onSelectListing(item)}
-                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition cursor-pointer flex flex-col"
+                  className={`bg-white rounded-2xl border overflow-hidden shadow-sm hover:shadow-md transition cursor-pointer flex flex-col ${
+                    isNearestWinner
+                      ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                      : 'border-slate-200'
+                  }`}
                 >
                   {/* Carousel Cover Image */}
                   <div className="relative h-48 bg-[#f3effa] shrink-0">
@@ -336,9 +428,17 @@ export default function BrowseFeed({
                       title={item.title}
                     />
 
-                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#330285] text-white shadow-sm">
-                      {item.category === 'PG' ? 'PG Room' : 'Need Flatmate'}
-                    </span>
+                    <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#330285] text-white shadow-sm">
+                        {item.category === 'PG' ? 'PG Room' : 'Need Flatmate'}
+                      </span>
+                      {isNearestWinner && (
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-600 text-white shadow-sm inline-flex items-center gap-1">
+                          <Navigation className="w-3 h-3" />
+                          Nearest to you
+                        </span>
+                      )}
+                    </div>
 
                     <button
                       type="button"
@@ -375,9 +475,17 @@ export default function BrowseFeed({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-slate-600">
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-[#330285] shrink-0" />
-                          {item.distance_km} km from {item.location_name || 'campus'}
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            distInfo.isLive ? 'font-medium text-[#330285]' : ''
+                          }`}
+                        >
+                          {distInfo.isLive ? (
+                            <Navigation className="w-3.5 h-3.5 text-[#330285] shrink-0" />
+                          ) : (
+                            <MapPin className="w-3.5 h-3.5 text-[#330285] shrink-0" />
+                          )}
+                          {distInfo.label}
                         </span>
                         <span>•</span>
                         <span>{item.gender}</span>
