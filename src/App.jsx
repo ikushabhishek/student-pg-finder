@@ -31,6 +31,7 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState(initialUrl.tab)
   const [selectedListing, setSelectedListing] = useState(null)
+  const [editingListing, setEditingListing] = useState(null)
   const [showAuthForGuest, setShowAuthForGuest] = useState(false)
   const [activeChat, setActiveChat] = useState(null)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -146,6 +147,7 @@ export default function App() {
         setSavedListings([])
         setUnreadCount(0)
         setActiveChat(null)
+        setEditingListing(null)
       }
     })
 
@@ -153,6 +155,7 @@ export default function App() {
       const urlState = getUrlState()
       setActiveTab(urlState.tab)
       setActiveChat(null)
+      setEditingListing(null)
       setShowAuthForGuest(false)
       if (urlState.listingId) {
         fetchListingById(urlState.listingId)
@@ -172,6 +175,7 @@ export default function App() {
   const navigateToTab = (tab) => {
     setSelectedListing(null)
     setActiveChat(null)
+    setEditingListing(null)
     setActiveTab(tab)
     const nextUrl = tab === 'home' ? '/' : `/?tab=${tab}`
     window.history.pushState({}, '', nextUrl)
@@ -187,6 +191,14 @@ export default function App() {
     setSelectedListing(null)
     const nextUrl = activeTab === 'home' ? '/' : `/?tab=${activeTab}`
     window.history.pushState({}, '', nextUrl)
+  }
+
+  const handleEditListing = (listing) => {
+    setSelectedListing(null)
+    setActiveChat(null)
+    setEditingListing(listing)
+    setActiveTab('post')
+    window.history.pushState({}, '', '/?tab=post')
   }
 
   const handleUpdatePassword = async (e) => {
@@ -372,6 +384,7 @@ export default function App() {
         isSaved={savedListings.some((item) => item.id === selectedListing.id)}
         onToggleSave={handleToggleSave}
         onStartChat={handleStartChat}
+        onEditListing={handleEditListing}
         onBack={closeListing}
       />
     )
@@ -410,7 +423,20 @@ export default function App() {
       {activeTab === 'post' && (
         <PostListing
           session={session}
-          onPostSuccess={() => navigateToTab('home')}
+          editingListing={editingListing}
+          onPostSuccess={(savedListing) => {
+            const wasEditing = Boolean(editingListing)
+            setEditingListing(null)
+            if (wasEditing && savedListing) {
+              openListing(savedListing)
+            } else {
+              navigateToTab('home')
+            }
+          }}
+          onCancelEdit={() => {
+            setEditingListing(null)
+            navigateToTab('profile')
+          }}
           onGoToProfile={() => navigateToTab('profile')}
         />
       )}
@@ -438,6 +464,7 @@ export default function App() {
         <ProfileScreen
           session={session}
           onSelectListing={openListing}
+          onEditListing={handleEditListing}
           onGoToPost={() => navigateToTab('post')}
         />
       )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { Upload, X, CheckCircle2, Lock, Clock, ShieldAlert, MapPin } from 'lucide-react'
+import { Upload, X, CheckCircle2, Lock, Clock, ShieldAlert, MapPin, ArrowLeft } from 'lucide-react'
 
 const AVAILABLE_TAGS = [
     'Wi-Fi',
@@ -43,7 +43,14 @@ const compressImage = (file) =>
             )
         }
     })
-export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
+
+export default function PostListing({
+    session,
+    editingListing = null,
+    onPostSuccess,
+    onCancelEdit,
+    onGoToProfile,
+}) {
     const [profile, setProfile] = useState(null)
     const [checkingAccess, setCheckingAccess] = useState(true)
 
@@ -56,12 +63,54 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
     const [gender, setGender] = useState('Boys')
     const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
     const [description, setDescription] = useState('')
+    const [existingImages, setExistingImages] = useState([]) // existing URLs when editing
     const [imageFiles, setImageFiles] = useState([]) // [{ file, preview }]
     const [loading, setLoading] = useState(false)
     const [errorMsg, setErrorMsg] = useState('')
 
+    const isEditing = Boolean(editingListing)
     const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin'
     const currentCalendarYear = new Date().getFullYear()
+
+    useEffect(() => {
+        if (editingListing) {
+            setCategory(editingListing.category || 'PG')
+            setTitle(editingListing.title || '')
+            setRent(editingListing.rent ? String(editingListing.rent) : '')
+            setLocationName(editingListing.location_name || '')
+            setDistanceKm(
+                editingListing.distance_km !== undefined && editingListing.distance_km !== null
+                    ? String(editingListing.distance_km)
+                    : ''
+            )
+            setMapsUrl(editingListing.maps_url || '')
+            setGender(editingListing.gender || 'Boys')
+            setSelectedTags(editingListing.tags || [])
+            setDescription(editingListing.description || '')
+            const initialImgs =
+                editingListing.images && editingListing.images.length > 0
+                    ? editingListing.images
+                    : editingListing.image_url
+                    ? [editingListing.image_url]
+                    : []
+            setExistingImages(initialImgs)
+            setImageFiles([])
+            setErrorMsg('')
+        } else {
+            setCategory('PG')
+            setTitle('')
+            setRent('')
+            setLocationName('')
+            setDistanceKm('')
+            setMapsUrl('')
+            setGender('Boys')
+            setSelectedTags(['Wi-Fi'])
+            setDescription('')
+            setExistingImages([])
+            setImageFiles([])
+            setErrorMsg('')
+        }
+    }, [editingListing])
 
     useEffect(() => {
         const fetchProfile = async () => {
@@ -81,6 +130,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
         profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
     const canPost = isAdmin || (profile?.is_verified === true && !isAlumni)
 
+    const totalPhotoCount = existingImages.length + imageFiles.length
     const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)
     const totalMB = (totalBytes / (1024 * 1024)).toFixed(1)
 
@@ -95,7 +145,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
         const picked = Array.from(e.target.files || [])
         if (picked.length === 0) return
 
-        if (imageFiles.length + picked.length > MAX_FILES) {
+        if (totalPhotoCount + picked.length > MAX_FILES) {
             setErrorMsg(`You can upload a maximum of ${MAX_FILES} photos per listing.`)
             return
         }
@@ -121,6 +171,10 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
         e.target.value = ''
     }
 
+    const removeExistingImage = (index) => {
+        setExistingImages((prev) => prev.filter((_, i) => i !== index))
+    }
+
     const removeImage = (index) => {
         setImageFiles((prev) => {
             const target = prev[index]
@@ -133,8 +187,8 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
         e.preventDefault()
         setErrorMsg('')
 
-        if (imageFiles.length === 0) {
-            setErrorMsg('Please upload at least 1 room photo before publishing.')
+        if (totalPhotoCount === 0) {
+            setErrorMsg('Please keep or upload at least 1 room photo before saving.')
             return
         }
 
@@ -166,38 +220,71 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
                 uploadedUrls.push(urlData.publicUrl)
             }
 
-            const { data: insertedListing, error: insertError } = await supabase
-                .from('listings')
-                .insert({
+            const finalImages = [...existingImages, ...uploadedUrls]
+
+            const payload = {
+                title: title.trim(),
+                category,
+                rent: Number(rent),
+                location_name: locationName.trim(),
+                distance_km: Number(distanceKm),
+                maps_url: mapsUrl.trim() || null,
+                gender,
+                tags: selectedTags,
+                description: description.trim(),
+                image_url: finalImages[0],
+                images: finalImages,
+            }
+
+            if (isEditing) {
+                const { data: updatedListing, error: updateError } = await supabase
+                    .from('listings')
+                    .update(payload)
+                    .eq('id', editingListing.id)
+                    .eq('user_id', session.user.id)
+                    .select('*, profiles(full_name, is_verified, avatar_url)')
+                    .single()
+
+                if (updateError) throw updateError
+
+                await supabase.from('activity_logs').insert({
                     user_id: session.user.id,
-                    title: title.trim(),
-                    category,
-                    rent: Number(rent),
-                    location_name: locationName.trim(),
-                    distance_km: Number(distanceKm),
-                    maps_url: mapsUrl.trim() || null,
-                    gender,
-                    tags: selectedTags,
-                    description: description.trim(),
-                    image_url: uploadedUrls[0],
-                    images: uploadedUrls,
+                    user_email: session.user.email,
+                    action: 'edited',
+                    listing_id: updatedListing.id,
+                    listing_title: updatedListing.title,
                 })
-                .select()
-                .single()
 
-            if (insertError) throw insertError
+                onPostSuccess(updatedListing)
+            } else {
+                const { data: insertedListing, error: insertError } = await supabase
+                    .from('listings')
+                    .insert({
+                        user_id: session.user.id,
+                        ...payload,
+                    })
+                    .select()
+                    .single()
 
-            await supabase.from('activity_logs').insert({
-                user_id: session.user.id,
-                user_email: session.user.email,
-                action: 'published',
-                listing_id: insertedListing.id,
-                listing_title: insertedListing.title,
-            })
+                if (insertError) throw insertError
 
-            onPostSuccess()
+                await supabase.from('activity_logs').insert({
+                    user_id: session.user.id,
+                    user_email: session.user.email,
+                    action: 'published',
+                    listing_id: insertedListing.id,
+                    listing_title: insertedListing.title,
+                })
+
+                onPostSuccess(insertedListing)
+            }
         } catch (err) {
-            setErrorMsg(err.message || 'Could not publish listing. Please try again.')
+            setErrorMsg(
+                err.message ||
+                    (isEditing
+                        ? 'Could not update listing. Please try again.'
+                        : 'Could not publish listing. Please try again.')
+            )
         } finally {
             setLoading(false)
         }
@@ -281,21 +368,53 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
         <div className="pb-24 md:pb-12">
             {/* Mobile Header */}
             <header className="md:hidden sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
-                <div className="max-w-md mx-auto">
-                    <h1 className="text-base font-bold text-[#330285]">Post a Stay or Flatmate</h1>
-                    <p className="text-[11px] text-slate-500">
-                        Share your room details with verified students
-                    </p>
+                <div className="max-w-md mx-auto flex items-center justify-between gap-2">
+                    <div>
+                        <h1 className="text-base font-bold text-[#330285]">
+                            {isEditing ? 'Edit Listing' : 'Post a Stay or Flatmate'}
+                        </h1>
+                        <p className="text-[11px] text-slate-500">
+                            {isEditing
+                                ? 'Update your room details and photos'
+                                : 'Share your room details with verified students'}
+                        </p>
+                    </div>
+                    {isEditing && onCancelEdit && (
+                        <button
+                            type="button"
+                            onClick={onCancelEdit}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-[#330285] cursor-pointer"
+                        >
+                            <ArrowLeft className="w-4 h-4" />
+                            Cancel
+                        </button>
+                    )}
                 </div>
             </header>
 
             <div className="max-w-md md:max-w-3xl mx-auto px-4 pt-5 md:pt-8">
                 {/* Desktop Page Heading */}
-                <div className="hidden md:block mb-6">
-                    <h1 className="text-2xl font-bold text-[#330285]">Post a Stay or Flatmate</h1>
-                    <p className="text-sm text-slate-500 mt-1">
-                        Share your room details with verified students
-                    </p>
+                <div className="hidden md:flex items-center justify-between mb-6">
+                    <div>
+                        <h1 className="text-2xl font-bold text-[#330285]">
+                            {isEditing ? 'Edit Listing' : 'Post a Stay or Flatmate'}
+                        </h1>
+                        <p className="text-sm text-slate-500 mt-1">
+                            {isEditing
+                                ? 'Update your room details and photos'
+                                : 'Share your room details with verified students'}
+                        </p>
+                    </div>
+                    {isEditing && onCancelEdit && (
+                        <button
+                            type="button"
+                            onClick={onCancelEdit}
+                            className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                            <ArrowLeft className="w-4 h-4" />
+                            Cancel Edit
+                        </button>
+                    )}
                 </div>
 
                 <form
@@ -484,20 +603,40 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
                                 Room Photos (Required)
                             </label>
                             <span className="text-[11px] font-medium text-slate-500">
-                                {imageFiles.length}/{MAX_FILES} • {totalMB}/20 MB
+                                {totalPhotoCount}/{MAX_FILES} • {totalMB}/20 MB new
                             </span>
                         </div>
 
-                        {imageFiles.length > 0 && (
+                        {totalPhotoCount > 0 && (
                             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mb-3">
+                                {existingImages.map((url, idx) => (
+                                    <div
+                                        key={`existing-${idx}`}
+                                        className="relative h-24 rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
+                                    >
+                                        <img
+                                            src={url}
+                                            alt={`Existing photo ${idx + 1}`}
+                                            className="w-full h-full object-cover"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => removeExistingImage(idx)}
+                                            className="absolute top-1 right-1 p-1 bg-black/70 text-white rounded-full hover:bg-black cursor-pointer"
+                                            aria-label="Remove existing photo"
+                                        >
+                                            <X className="w-3 h-3" />
+                                        </button>
+                                    </div>
+                                ))}
                                 {imageFiles.map((item, idx) => (
                                     <div
-                                        key={idx}
+                                        key={`new-${idx}`}
                                         className="relative h-24 rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
                                     >
                                         <img
                                             src={item.preview}
-                                            alt={`Photo ${idx + 1}`}
+                                            alt={`New photo ${idx + 1}`}
                                             className="w-full h-full object-cover"
                                         />
                                         <button
@@ -513,7 +652,7 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
                             </div>
                         )}
 
-                        {imageFiles.length < MAX_FILES && (
+                        {totalPhotoCount < MAX_FILES && (
                             <label className="flex flex-col items-center justify-center h-28 bg-white border-2 border-dashed border-[#330285]/30 rounded-2xl cursor-pointer hover:bg-[#f3effa]/50 transition">
                                 <Upload className="w-6 h-6 text-[#330285] mb-1" />
                                 <span className="text-xs font-semibold text-[#330285]">
@@ -539,7 +678,13 @@ export default function PostListing({ session, onPostSuccess, onGoToProfile }) {
                         className="w-full py-3.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white font-semibold text-sm rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer"
                     >
                         <CheckCircle2 className="w-4 h-4" />
-                        {loading ? 'Uploading & Publishing...' : 'Publish Listing'}
+                        {loading
+                            ? isEditing
+                                ? 'Saving Changes...'
+                                : 'Uploading & Publishing...'
+                            : isEditing
+                            ? 'Save Listing Changes'
+                            : 'Publish Listing'}
                     </button>
                 </form>
             </div>

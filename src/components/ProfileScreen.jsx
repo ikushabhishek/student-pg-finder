@@ -27,7 +27,12 @@ import {
   Pencil,
 } from 'lucide-react'
 
-export default function ProfileScreen({ session, onSelectListing, onGoToPost }) {
+export default function ProfileScreen({
+  session,
+  onSelectListing,
+  onEditListing,
+  onGoToPost,
+}) {
   const [profile, setProfile] = useState(null)
   const [myListings, setMyListings] = useState([])
   const [pendingProfiles, setPendingProfiles] = useState([])
@@ -107,7 +112,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       supabase.from('profiles').select('*').eq('id', session.user.id).single(),
       supabase
         .from('listings')
-        .select('*, profiles(full_name, is_verified)')
+        .select('*, profiles(full_name, is_verified, avatar_url)')
         .eq('user_id', session.user.id)
         .order('created_at', { ascending: false }),
     ])
@@ -229,7 +234,6 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
         avatar_url: newAvatarUrl,
       }
 
-      // If a verified student edits their profile, require admin re-verification
       if (!isAdmin) {
         updatePayload.is_verified = false
         if (profile?.is_verified || profile?.verification_status === 'verified') {
@@ -909,14 +913,29 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteListing(e, item)}
-                        className="p-2 rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 transition cursor-pointer shrink-0"
-                        aria-label="Delete listing"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {onEditListing && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onEditListing(item)
+                            }}
+                            className="p-2 rounded-xl text-slate-400 hover:bg-[#f3effa] hover:text-[#330285] transition cursor-pointer"
+                            aria-label="Edit listing"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteListing(e, item)}
+                          className="p-2 rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
+                          aria-label="Delete listing"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1155,8 +1174,8 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
                 />
               </div>
 
-              <div className="flex gap-2">
-                {['all', 'published', 'deleted'].map((f) => (
+              <div className="flex flex-wrap gap-2">
+                {['all', 'published', 'edited', 'deleted'].map((f) => (
                   <button
                     key={f}
                     type="button"
@@ -1198,6 +1217,8 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
                         className={`px-2 py-0.5 rounded-full font-semibold uppercase text-[10px] ${
                           log.action === 'published'
                             ? 'bg-emerald-50 text-emerald-700'
+                            : log.action === 'edited'
+                            ? 'bg-sky-50 text-sky-700'
                             : 'bg-red-50 text-red-700'
                         }`}
                       >

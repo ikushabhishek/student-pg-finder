@@ -15,6 +15,7 @@ import {
   ChevronRight,
   ExternalLink,
   Clock,
+  Pencil,
 } from 'lucide-react'
 
 export default function ListingDetails({
@@ -23,6 +24,7 @@ export default function ListingDetails({
   isSaved,
   onToggleSave,
   onStartChat,
+  onEditListing,
   onBack,
 }) {
   const [copied, setCopied] = useState(false)
@@ -30,6 +32,7 @@ export default function ListingDetails({
   const [showUnsaveConfirm, setShowUnsaveConfirm] = useState(false)
 
   const isGuest = !currentUserId
+  const isOwner = listing.user_id === currentUserId
 
   const photos =
     listing.images && listing.images.length > 0
@@ -265,10 +268,21 @@ export default function ListingDetails({
                   {isSaved ? 'Saved' : 'Save'}
                 </button>
 
-                {listing.user_id === currentUserId ? (
-                  <div className="flex-1 py-3 px-4 bg-slate-100 text-slate-500 text-sm font-semibold rounded-xl text-center">
-                    Your Listing
-                  </div>
+                {isOwner ? (
+                  onEditListing ? (
+                    <button
+                      type="button"
+                      onClick={() => onEditListing(listing)}
+                      className="flex-1 py-3 px-4 bg-[#330285] hover:bg-[#260166] text-white text-sm font-semibold rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                      Edit Listing
+                    </button>
+                  ) : (
+                    <div className="flex-1 py-3 px-4 bg-slate-100 text-slate-500 text-sm font-semibold rounded-xl text-center">
+                      Your Listing
+                    </div>
+                  )
                 ) : (
                   <button
                     type="button"
@@ -365,10 +379,21 @@ export default function ListingDetails({
             {isSaved ? 'Saved' : 'Save'}
           </button>
 
-          {listing.user_id === currentUserId ? (
-            <div className="flex-1 py-3 px-4 bg-slate-100 text-slate-500 text-sm font-semibold rounded-xl text-center">
-              Your Listing
-            </div>
+          {isOwner ? (
+            onEditListing ? (
+              <button
+                type="button"
+                onClick={() => onEditListing(listing)}
+                className="flex-1 py-3 px-4 bg-[#330285] hover:bg-[#260166] text-white text-sm font-semibold rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Pencil className="w-4 h-4" />
+                Edit Listing
+              </button>
+            ) : (
+              <div className="flex-1 py-3 px-4 bg-slate-100 text-slate-500 text-sm font-semibold rounded-xl text-center">
+                Your Listing
+              </div>
+            )
           ) : (
             <button
               type="button"
