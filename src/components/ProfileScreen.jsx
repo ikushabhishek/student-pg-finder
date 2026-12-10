@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import ConfirmModal from './ConfirmModal'
 import {
   User,
   BadgeCheck,
@@ -69,6 +70,10 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
   const [logsFilter, setLogsFilter] = useState('all')
   const [logsSearch, setLogsSearch] = useState('')
   const [hasMoreLogs, setHasMoreLogs] = useState(false)
+
+  // Global Confirm Modal state
+  const [confirmState, setConfirmState] = useState(null)
+  const [confirmLoading, setConfirmLoading] = useState(false)
 
   const LOGS_PAGE_SIZE = 20
 
@@ -197,12 +202,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     setAvatarPreview(URL.createObjectURL(file))
   }
 
-  const handleSaveProfileEdit = async (e) => {
-    e.preventDefault()
-    if (!editName.trim()) {
-      setEditError('Full name cannot be empty.')
-      return
-    }
+  const executeSaveProfileEdit = async () => {
     setEditError('')
     setSavingEdit(true)
 
@@ -259,6 +259,31 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     } finally {
       setSavingEdit(false)
     }
+  }
+
+  const handleSaveProfileEdit = (e) => {
+    e.preventDefault()
+    if (!editName.trim()) {
+      setEditError('Full name cannot be empty.')
+      return
+    }
+
+    setConfirmState({
+      title: !isAdmin && profile?.is_verified
+        ? 'Update profile & re-verify?'
+        : 'Save profile changes?',
+      message: !isAdmin && profile?.is_verified
+        ? 'Changing your name or profile picture will pause your Verified Student badge until an admin re-approves it.'
+        : 'Are you sure you want to update your profile name and picture?',
+      confirmText: 'Save Changes',
+      variant: 'primary',
+      onConfirm: async () => {
+        setConfirmLoading(true)
+        await executeSaveProfileEdit()
+        setConfirmLoading(false)
+        setConfirmState(null)
+      },
+    })
   }
 
   const handleIdFileChange = (e) => {
@@ -399,32 +424,69 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     }
   }
 
-  const handleRemoveAdmin = async (targetAdmin) => {
-    setAdminActionMsg('')
-    const { error } = await supabase
-      .from('profiles')
-      .update({ role: 'student' })
-      .eq('id', targetAdmin.id)
+  const handleRemoveAdmin = (targetAdmin) => {
+    setConfirmState({
+      title: 'Remove Admin Access?',
+      message: `${targetAdmin.full_name} (${targetAdmin.email}) will be reverted to a regular student account.`,
+      confirmText: 'Remove Admin',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmLoading(true)
+        setAdminActionMsg('')
+        const { error } = await supabase
+          .from('profiles')
+          .update({ role: 'student' })
+          .eq('id', targetAdmin.id)
 
-    if (!error) {
-      setAdminList((prev) => prev.filter((a) => a.id !== targetAdmin.id))
-      setAdminActionMsg(`Removed Admin access from ${targetAdmin.email}.`)
-    }
+        if (!error) {
+          setAdminList((prev) => prev.filter((a) => a.id !== targetAdmin.id))
+          setAdminActionMsg(`Removed Admin access from ${targetAdmin.email}.`)
+        }
+        setConfirmLoading(false)
+        setConfirmState(null)
+      },
+    })
   }
 
-  const handleDeleteListing = async (e, item) => {
+  const handleDeleteListing = (e, item) => {
     e.stopPropagation()
-    const { error } = await supabase.from('listings').delete().eq('id', item.id)
-    if (!error) {
-      setMyListings((prev) => prev.filter((l) => l.id !== item.id))
-      await supabase.from('activity_logs').insert({
-        user_id: session.user.id,
-        user_email: session.user.email,
-        action: 'deleted',
-        listing_id: item.id,
-        listing_title: item.title,
-      })
-    }
+    setConfirmState({
+      title: 'Delete this listing?',
+      message: `"${item.title}" will be permanently deleted from CozyGrad. This cannot be undone.`,
+      confirmText: 'Delete Listing',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmLoading(true)
+        const { error } = await supabase.from('listings').delete().eq('id', item.id)
+        if (!error) {
+          setMyListings((prev) => prev.filter((l) => l.id !== item.id))
+          await supabase.from('activity_logs').insert({
+            user_id: session.user.id,
+            user_email: session.user.email,
+            action: 'deleted',
+            listing_id: item.id,
+            listing_title: item.title,
+          })
+        }
+        setConfirmLoading(false)
+        setConfirmState(null)
+      },
+    })
+  }
+
+  const handleSignOutClick = () => {
+    setConfirmState({
+      title: 'Sign out of CozyGrad?',
+      message: 'You will need to sign back in to message students, view saved stays, or post listings.',
+      confirmText: 'Sign Out',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmLoading(true)
+        await supabase.auth.signOut()
+        setConfirmLoading(false)
+        setConfirmState(null)
+      },
+    })
   }
 
   const isAlumni =
@@ -443,7 +505,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           <h1 className="text-base font-bold text-[#330285]">My Profile</h1>
           <button
             type="button"
-            onClick={() => supabase.auth.signOut()}
+            onClick={handleSignOutClick}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -463,7 +525,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           </div>
           <button
             type="button"
-            onClick={() => supabase.auth.signOut()}
+            onClick={handleSignOutClick}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition cursor-pointer shadow-xs"
           >
             <LogOut className="w-4 h-4" />
@@ -1163,6 +1225,20 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
           </div>
         </div>
       )}
+
+      {/* Branded Confirmation Modal */}
+      <ConfirmModal
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText}
+        variant={confirmState?.variant}
+        loading={confirmLoading}
+        onConfirm={() => confirmState?.onConfirm?.()}
+        onCancel={() => {
+          if (!confirmLoading) setConfirmState(null)
+        }}
+      />
     </div>
   )
 }

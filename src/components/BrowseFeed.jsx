@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import ConfirmModal from './ConfirmModal'
 import {
   MapPin,
   Bookmark,
@@ -88,6 +89,7 @@ export default function BrowseFeed({
   const [genderFilter, setGenderFilter] = useState('All')
   const [maxRent, setMaxRent] = useState('All')
   const [sortBy, setSortBy] = useState('newest')
+  const [itemToUnsave, setItemToUnsave] = useState(null)
 
   const fetchListings = async () => {
     setLoading(true)
@@ -340,7 +342,11 @@ export default function BrowseFeed({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
-                        onToggleSave(item)
+                        if (saved) {
+                          setItemToUnsave(item)
+                        } else {
+                          onToggleSave(item)
+                        }
                       }}
                       className={`absolute top-3 right-3 p-2 rounded-full shadow-sm transition cursor-pointer ${
                         saved
@@ -400,6 +406,25 @@ export default function BrowseFeed({
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(itemToUnsave)}
+        title="Remove from Saved?"
+        message={
+          itemToUnsave
+            ? `Are you sure you want to remove "${itemToUnsave.title}" from your saved shortlist?`
+            : ''
+        }
+        confirmText="Remove"
+        variant="danger"
+        onConfirm={() => {
+          if (itemToUnsave) {
+            onToggleSave(itemToUnsave)
+            setItemToUnsave(null)
+          }
+        }}
+        onCancel={() => setItemToUnsave(null)}
+      />
     </div>
   )
 }

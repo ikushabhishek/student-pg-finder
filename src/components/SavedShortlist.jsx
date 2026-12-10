@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { Bookmark, MapPin, Trash2, Building2 } from 'lucide-react'
+import ConfirmModal from './ConfirmModal'
 
 export default function SavedShortlist({
   savedListings,
@@ -6,6 +8,8 @@ export default function SavedShortlist({
   onSelectListing,
   onGoToHome,
 }) {
+  const [itemToRemove, setItemToRemove] = useState(null)
+
   return (
     <div className="pb-24 md:pb-12">
       {/* Mobile Header */}
@@ -73,7 +77,7 @@ export default function SavedShortlist({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation()
-                          onToggleSave(item)
+                          setItemToRemove(item)
                         }}
                         className="p-1 text-slate-400 hover:text-red-500 cursor-pointer"
                         aria-label="Remove from saved"
@@ -102,6 +106,25 @@ export default function SavedShortlist({
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(itemToRemove)}
+        title="Remove from Saved?"
+        message={
+          itemToRemove
+            ? `Are you sure you want to remove "${itemToRemove.title}" from your saved shortlist?`
+            : ''
+        }
+        confirmText="Remove"
+        variant="danger"
+        onConfirm={() => {
+          if (itemToRemove) {
+            onToggleSave(itemToRemove)
+            setItemToRemove(null)
+          }
+        }}
+        onCancel={() => setItemToRemove(null)}
+      />
     </div>
   )
 }

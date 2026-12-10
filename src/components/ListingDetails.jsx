@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import ConfirmModal from './ConfirmModal'
 import {
   ArrowLeft,
   Bookmark,
@@ -24,6 +25,7 @@ export default function ListingDetails({
 }) {
   const [copied, setCopied] = useState(false)
   const [photoIndex, setPhotoIndex] = useState(0)
+  const [showUnsaveConfirm, setShowUnsaveConfirm] = useState(false)
 
   const isGuest = !currentUserId
 
@@ -33,6 +35,14 @@ export default function ListingDetails({
       : listing.image_url
       ? [listing.image_url]
       : []
+
+  const handleBookmarkClick = () => {
+    if (isSaved) {
+      setShowUnsaveConfirm(true)
+    } else {
+      onToggleSave(listing)
+    }
+  }
 
   const handleShare = async () => {
     const shareUrl = `${window.location.origin}/?listing=${listing.id}`
@@ -80,7 +90,7 @@ export default function ListingDetails({
             </button>
             <button
               type="button"
-              onClick={() => onToggleSave(listing)}
+              onClick={handleBookmarkClick}
               className={`p-2 rounded-full transition cursor-pointer ${
                 isSaved
                   ? 'bg-[#330285] text-white'
@@ -235,7 +245,7 @@ export default function ListingDetails({
               <div className="hidden md:flex gap-3 mt-4 pt-4 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => onToggleSave(listing)}
+                  onClick={handleBookmarkClick}
                   className={`px-4 py-3 rounded-xl text-sm font-semibold border transition inline-flex items-center justify-center gap-2 cursor-pointer ${
                     isSaved
                       ? 'bg-[#f3effa] text-[#330285] border-[#330285]'
@@ -335,7 +345,7 @@ export default function ListingDetails({
         <div className="max-w-md mx-auto flex gap-3">
           <button
             type="button"
-            onClick={() => onToggleSave(listing)}
+            onClick={handleBookmarkClick}
             className={`px-4 py-3 rounded-xl text-sm font-semibold border transition inline-flex items-center justify-center gap-2 cursor-pointer ${
               isSaved
                 ? 'bg-[#f3effa] text-[#330285] border-[#330285]'
@@ -362,6 +372,19 @@ export default function ListingDetails({
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={showUnsaveConfirm}
+        title="Remove from Saved?"
+        message={`Are you sure you want to remove "${listing.title}" from your saved shortlist?`}
+        confirmText="Remove"
+        variant="danger"
+        onConfirm={() => {
+          onToggleSave(listing)
+          setShowUnsaveConfirm(false)
+        }}
+        onCancel={() => setShowUnsaveConfirm(false)}
+      />
     </div>
   )
 }
