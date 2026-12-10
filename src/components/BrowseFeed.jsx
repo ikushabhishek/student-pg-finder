@@ -121,7 +121,6 @@ export default function BrowseFeed({
       if (maxRent !== 'All' && item.rent > Number(maxRent)) return false
 
       if (searchQuery.trim()) {
-        // Multi-word search across title, area/landmark, tags, description, and poster name
         const searchableText = [
           item.title,
           item.location_name,
@@ -152,9 +151,9 @@ export default function BrowseFeed({
   const isSaved = (id) => savedListings.some((item) => item.id === id)
 
   return (
-    <div className="pb-24">
-      {/* Sticky Header */}
-      <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
+    <div className="pb-24 md:pb-12">
+      {/* Mobile Header (hidden on desktop since Top Navbar is shown) */}
+      <header className="md:hidden sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
         <div className="max-w-md mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <img
@@ -179,92 +178,117 @@ export default function BrowseFeed({
         </div>
       </header>
 
-      <div className="max-w-md mx-auto px-4 pt-4 space-y-3">
-        {/* Smart Multi-Word Search Bar */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search area, metro, PG name, or amenities (e.g. Rohini AC)..."
-            className="w-full pl-10 pr-9 py-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-              aria-label="Clear search"
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-7 space-y-4">
+        {/* Desktop Title + Refresh */}
+        <div className="hidden md:flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">
+              Verified Student Stays & Flatmates
+            </h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Browse broker-free PGs and rooms posted by verified students
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchListings}
+            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-[#f3effa] hover:text-[#330285] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {/* Search & Filters Toolbar */}
+        <div className="md:bg-white md:p-4 md:rounded-2xl md:border md:border-slate-200 md:shadow-2xs space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center gap-3">
+            {/* Search Bar */}
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search area, metro, PG name, or amenities (e.g. Rohini AC)..."
+                className="w-full pl-10 pr-9 py-2.5 text-xs md:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Category Pills */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {['All', 'PG', 'Flatmate'].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    categoryFilter === cat
+                      ? 'bg-[#330285] text-white shadow-sm'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:border-[#330285]/40'
+                  }`}
+                >
+                  {cat === 'All' ? 'All Stays' : cat === 'PG' ? 'PG Rooms' : 'Need Flatmate'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Gender, Max Rent & Sort */}
+          <div className="grid grid-cols-3 md:flex md:items-center gap-2 md:gap-3">
+            <select
+              value={genderFilter}
+              onChange={(e) => setGenderFilter(e.target.value)}
+              className="w-full md:w-44 px-2.5 py-2 text-[11px] md:text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
             >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+              <option value="All">Gender: Any</option>
+              <option value="Boys">Boys Only</option>
+              <option value="Girls">Girls Only</option>
+              <option value="Any">Co-ed</option>
+            </select>
 
-        {/* Category Pills */}
-        <div className="flex flex-wrap items-center gap-2">
-          {['All', 'PG', 'Flatmate'].map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategoryFilter(cat)}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                categoryFilter === cat
-                  ? 'bg-[#330285] text-white shadow-sm'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:border-[#330285]/40'
-              }`}
+            <select
+              value={maxRent}
+              onChange={(e) => setMaxRent(e.target.value)}
+              className="w-full md:w-44 px-2.5 py-2 text-[11px] md:text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
             >
-              {cat === 'All' ? 'All Stays' : cat === 'PG' ? 'PG Rooms' : 'Need Flatmate'}
-            </button>
-          ))}
+              <option value="All">Any Rent</option>
+              <option value="6000">≤ ₹6,000</option>
+              <option value="8000">≤ ₹8,000</option>
+              <option value="10000">≤ ₹10,000</option>
+              <option value="15000">≤ ₹15,000</option>
+              <option value="20000">≤ ₹20,000</option>
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="w-full md:w-48 px-2.5 py-2 text-[11px] md:text-xs font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
+            >
+              <option value="newest">Latest Posted</option>
+              <option value="rent_asc">Price: Low to High</option>
+              <option value="rent_desc">Price: High to Low</option>
+              <option value="distance_asc">Nearest First</option>
+            </select>
+          </div>
         </div>
 
-        {/* Gender, Max Rent & 4-Option Sort */}
-        <div className="grid grid-cols-3 gap-2">
-          <select
-            value={genderFilter}
-            onChange={(e) => setGenderFilter(e.target.value)}
-            className="w-full px-2.5 py-2 text-[11px] font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
-          >
-            <option value="All">Gender: Any</option>
-            <option value="Boys">Boys Only</option>
-            <option value="Girls">Girls Only</option>
-            <option value="Any">Co-ed</option>
-          </select>
-
-          <select
-            value={maxRent}
-            onChange={(e) => setMaxRent(e.target.value)}
-            className="w-full px-2.5 py-2 text-[11px] font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
-          >
-            <option value="All">Any Rent</option>
-            <option value="6000">≤ ₹6,000</option>
-            <option value="8000">≤ ₹8,000</option>
-            <option value="10000">≤ ₹10,000</option>
-            <option value="15000">≤ ₹15,000</option>
-            <option value="20000">≤ ₹20,000</option>
-          </select>
-
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            className="w-full px-2.5 py-2 text-[11px] font-medium bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#330285]"
-          >
-            <option value="newest">Latest Posted</option>
-            <option value="rent_asc">Price: Low to High</option>
-            <option value="rent_desc">Price: High to Low</option>
-            <option value="distance_asc">Nearest First</option>
-          </select>
-        </div>
-
-        {/* Listings Feed */}
+        {/* Listings Grid */}
         {loading ? (
-          <div className="py-12 text-center text-sm text-slate-500">
+          <div className="py-16 text-center text-sm text-slate-500">
             Loading verified stays...
           </div>
         ) : filteredListings.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-lg mx-auto">
             <Building2 className="w-10 h-10 text-[#330285]/40 mx-auto mb-3" />
             <h3 className="text-sm font-bold text-slate-800">No stays match right now</h3>
             <p className="text-xs text-slate-500 mt-1 mb-4">
@@ -291,29 +315,27 @@ export default function BrowseFeed({
             )}
           </div>
         ) : (
-          <div className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
             {filteredListings.map((item) => {
               const saved = isSaved(item.id)
               return (
                 <div
                   key={item.id}
                   onClick={() => onSelectListing(item)}
-                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition cursor-pointer"
+                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition cursor-pointer flex flex-col"
                 >
                   {/* Carousel Cover Image */}
-                  <div className="relative h-48 bg-[#f3effa]">
+                  <div className="relative h-48 bg-[#f3effa] shrink-0">
                     <CardCarousel
                       images={item.images}
                       fallbackImage={item.image_url}
                       title={item.title}
                     />
 
-                    {/* Category Pill */}
                     <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#330285] text-white shadow-sm">
                       {item.category === 'PG' ? 'PG Room' : 'Need Flatmate'}
                     </span>
 
-                    {/* Save Button */}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -332,24 +354,26 @@ export default function BrowseFeed({
                   </div>
 
                   {/* Card Details */}
-                  <div className="p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <h2 className="text-base font-bold text-slate-900 line-clamp-1">
-                        {item.title}
-                      </h2>
-                      <span className="text-base font-bold text-[#330285] shrink-0">
-                        ₹{item.rent.toLocaleString('en-IN')}
-                        <span className="text-[11px] font-normal text-slate-500">/mo</span>
-                      </span>
-                    </div>
+                  <div className="p-4 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h2 className="text-base font-bold text-slate-900 line-clamp-1">
+                          {item.title}
+                        </h2>
+                        <span className="text-base font-bold text-[#330285] shrink-0">
+                          ₹{item.rent.toLocaleString('en-IN')}
+                          <span className="text-[11px] font-normal text-slate-500">/mo</span>
+                        </span>
+                      </div>
 
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-slate-600">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-[#330285] shrink-0" />
-                        {item.distance_km} km from {item.location_name || 'campus'}
-                      </span>
-                      <span>•</span>
-                      <span>{item.gender}</span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-slate-600">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#330285] shrink-0" />
+                          {item.distance_km} km from {item.location_name || 'campus'}
+                        </span>
+                        <span>•</span>
+                        <span>{item.gender}</span>
+                      </div>
                     </div>
 
                     {/* Verified Badge + ALL Amenity Tags */}

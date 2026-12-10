@@ -436,8 +436,9 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
     profile.verification_status === 'rejected'
 
   return (
-    <div className="pb-24">
-      <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
+    <div className="pb-24 md:pb-12">
+      {/* Mobile Header */}
+      <header className="md:hidden sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3">
         <div className="max-w-md mx-auto flex items-center justify-between">
           <h1 className="text-base font-bold text-[#330285]">My Profile</h1>
           <button
@@ -451,193 +452,408 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
         </div>
       </header>
 
-      <div className="max-w-md mx-auto px-4 pt-5 space-y-5">
-        {/* Student Identity Card */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-12 h-12 rounded-full bg-[#330285] text-white flex items-center justify-center shrink-0 overflow-hidden border border-[#330285]/20">
-                {profile?.avatar_url ? (
-                  <img
-                    src={profile.avatar_url}
-                    alt={profile.full_name}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <User className="w-6 h-6" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-base font-bold text-slate-900 truncate">
-                  {profile?.full_name || 'CozyGrad Student'}
-                </h2>
-                <p className="text-xs text-slate-500 flex items-center gap-1 truncate mt-0.5">
-                  <Mail className="w-3 h-3 shrink-0" />
-                  {session.user.email}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={openEditModal}
-              className="px-2.5 py-1.5 rounded-lg bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              <Pencil className="w-3 h-3" />
-              Edit
-            </button>
+      <div className="max-w-md md:max-w-5xl mx-auto px-4 pt-5 md:pt-8">
+        {/* Desktop Page Header */}
+        <div className="hidden md:flex items-center justify-between mb-6">
+          <div>
+            <h1 className="text-2xl font-bold text-[#330285]">My Profile</h1>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Manage your student verification, account details, and listings
+            </p>
           </div>
-
-          <div className="mt-4 pt-3.5 border-t border-slate-100">
-            {isSuperAdmin ? (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#330285] text-amber-300">
-                <Shield className="w-4 h-4" />
-                CozyGrad Super Admin
-              </div>
-            ) : isAdmin ? (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#330285] text-white">
-                <BadgeCheck className="w-4 h-4" />
-                CozyGrad Admin Account
-              </div>
-            ) : isAlumni ? (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
-                <ShieldAlert className="w-4 h-4" />
-                Alumni Account (Posting Locked)
-              </div>
-            ) : profile?.is_verified ? (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <BadgeCheck className="w-4 h-4" />
-                Verified Active Student (Class of {profile.grad_year})
-              </div>
-            ) : profile?.verification_status === 'pending' ? (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                <Clock className="w-4 h-4" />
-                Your College ID is under review
-              </div>
-            ) : profile?.verification_status === 'rejected' ? (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
-                <XCircle className="w-4 h-4" />
-                Verification Declined — Please Re-upload ID
-              </div>
-            ) : (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#f3effa] text-[#330285]">
-                <GraduationCap className="w-4 h-4" />
-                Verify your College ID to unlock posting
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => supabase.auth.signOut()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition cursor-pointer shadow-xs"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign Out
+          </button>
         </div>
 
-        {/* Admin Verification Panel */}
-        {isAdmin && (
-          <div className="bg-white rounded-2xl border-2 border-[#330285]/20 p-5 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-[#330285]">
-              Admin: Pending ID Verifications ({pendingProfiles.length})
-            </h3>
-            {pendingProfiles.length === 0 ? (
-              <p className="text-xs text-slate-500">No pending student IDs right now.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {pendingProfiles.map((p) => (
-                  <div
-                    key={p.id}
-                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900 truncate">{p.full_name}</p>
-                      <p className="text-xs text-slate-600 truncate">{p.college_name}</p>
-                      <p className="text-[11px] text-[#330285] font-medium mt-0.5">
-                        {p.course} • Grad {p.grad_year}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openReviewModal(p)}
-                      className="px-3 py-2 bg-[#330285] hover:bg-[#260166] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Review
-                    </button>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 items-start">
+          {/* Left Column: Identity Card + Academic Details */}
+          <div className="md:col-span-5 space-y-5">
+            {/* Student Identity Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-full bg-[#330285] text-white flex items-center justify-center shrink-0 overflow-hidden border border-[#330285]/20">
+                    {profile?.avatar_url ? (
+                      <img
+                        src={profile.avatar_url}
+                        alt={profile.full_name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <User className="w-6 h-6" />
+                    )}
                   </div>
-                ))}
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base font-bold text-slate-900 truncate">
+                      {profile?.full_name || 'CozyGrad Student'}
+                    </h2>
+                    <p className="text-xs text-slate-500 flex items-center gap-1 truncate mt-0.5">
+                      <Mail className="w-3 h-3 shrink-0" />
+                      {session.user.email}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={openEditModal}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3" />
+                  Edit
+                </button>
+              </div>
+
+              <div className="mt-4 pt-3.5 border-t border-slate-100">
+                {isSuperAdmin ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#330285] text-amber-300">
+                    <Shield className="w-4 h-4" />
+                    CozyGrad Super Admin
+                  </div>
+                ) : isAdmin ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#330285] text-white">
+                    <BadgeCheck className="w-4 h-4" />
+                    CozyGrad Admin Account
+                  </div>
+                ) : isAlumni ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
+                    <ShieldAlert className="w-4 h-4" />
+                    Alumni Account (Posting Locked)
+                  </div>
+                ) : profile?.is_verified ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <BadgeCheck className="w-4 h-4" />
+                    Verified Active Student (Class of {profile.grad_year})
+                  </div>
+                ) : profile?.verification_status === 'pending' ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                    <Clock className="w-4 h-4" />
+                    Your College ID is under review
+                  </div>
+                ) : profile?.verification_status === 'rejected' ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
+                    <XCircle className="w-4 h-4" />
+                    Verification Declined — Please Re-upload ID
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#f3effa] text-[#330285]">
+                    <GraduationCap className="w-4 h-4" />
+                    Verify your College ID to unlock posting
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Academic Details & Verification */}
+            {!isAdmin && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Student Academic Details
+                  </h3>
+                  {!canSubmitVerification && profile?.college_name && (
+                    <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                      <p><span className="font-semibold">College:</span> {profile.college_name}</p>
+                      <p><span className="font-semibold">Course:</span> {profile.course}</p>
+                      <p><span className="font-semibold">Year:</span> {profile.current_year} (Graduating {profile.grad_year})</p>
+                    </div>
+                  )}
+                </div>
+
+                {saveMsg && (
+                  <div className="p-3 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium leading-relaxed">
+                    {saveMsg}
+                  </div>
+                )}
+
+                {canSubmitVerification && (
+                  <form onSubmit={handleSaveVerification} className="space-y-3.5 pt-2 border-t border-slate-100">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        College / University Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={collegeName}
+                        onChange={(e) => setCollegeName(e.target.value)}
+                        placeholder="e.g., Delhi Technological University"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Course / Branch
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={course}
+                        onChange={(e) => setCourse(e.target.value)}
+                        placeholder="e.g., B.Tech CSE"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Current Year
+                        </label>
+                        <select
+                          value={currentYear}
+                          onChange={(e) => setCurrentYear(e.target.value)}
+                          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                        >
+                          <option>1st Year</option>
+                          <option>2nd Year</option>
+                          <option>3rd Year</option>
+                          <option>4th Year</option>
+                          <option>Postgraduate</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Graduation Year
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min="2020"
+                          max="2035"
+                          value={gradYear}
+                          onChange={(e) => setGradYear(e.target.value)}
+                          placeholder="e.g., 2028"
+                          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                        />
+                      </div>
+                    </div>
+
+                    {gradYear && Number(gradYear) < currentCalendarYear && (
+                      <p className="text-[11px] text-red-600">
+                        Note: Graduation year is in the past—alumni accounts cannot post new listings.
+                      </p>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        College ID Card Photo
+                      </label>
+                      {idPreview && (
+                        <img
+                          src={idPreview}
+                          alt="College ID Preview"
+                          onContextMenu={(e) => e.preventDefault()}
+                          draggable={false}
+                          className="w-full h-32 object-cover rounded-xl border border-slate-200 mb-2 select-none"
+                        />
+                      )}
+                      <label className="flex items-center justify-center gap-2 py-2.5 px-3 border border-dashed border-[#330285]/40 rounded-xl text-xs font-semibold text-[#330285] bg-[#f3effa]/50 cursor-pointer hover:bg-[#f3effa]">
+                        <Upload className="w-4 h-4" />
+                        {idPreview ? 'Replace College ID Photo' : 'Upload College ID Photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleIdFileChange}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="w-full py-2.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                    >
+                      {saving ? 'Submitting...' : 'Submit for Student Verification'}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
           </div>
-        )}
 
-        {/* Super Admin Only: Manage Admins & Activity Logs Button */}
-        {isSuperAdmin && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <UserPlus className="w-4 h-4 text-[#330285]" />
-                  Super Admin Controls
+          {/* Right Column: Admin Panels + My Posted Listings */}
+          <div className="md:col-span-7 space-y-5">
+            {/* Admin Verification Panel */}
+            {isAdmin && (
+              <div className="bg-white rounded-2xl border-2 border-[#330285]/20 p-5 shadow-sm space-y-3">
+                <h3 className="text-sm font-bold text-[#330285]">
+                  Admin: Pending ID Verifications ({pendingProfiles.length})
                 </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Manage admins and audit listing history.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={openLogsModal}
-                className="px-3 py-1.5 bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <ClipboardList className="w-3.5 h-3.5" />
-                View Logs
-              </button>
-            </div>
-
-            {adminActionMsg && (
-              <div className="p-2.5 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium">
-                {adminActionMsg}
+                {pendingProfiles.length === 0 ? (
+                  <p className="text-xs text-slate-500">No pending student IDs right now.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {pendingProfiles.map((p) => (
+                      <div
+                        key={p.id}
+                        className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 truncate">{p.full_name}</p>
+                          <p className="text-xs text-slate-600 truncate">{p.college_name}</p>
+                          <p className="text-[11px] text-[#330285] font-medium mt-0.5">
+                            {p.course} • Grad {p.grad_year}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openReviewModal(p)}
+                          className="px-3 py-2 bg-[#330285] hover:bg-[#260166] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Review
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
-            <form onSubmit={handleMakeAdmin} className="flex gap-2">
-              <input
-                type="email"
-                required
-                value={newAdminEmail}
-                onChange={(e) => setNewAdminEmail(e.target.value)}
-                placeholder="e.g., teammate@college.ac.in"
-                className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-              />
-              <button
-                type="submit"
-                disabled={promotingAdmin}
-                className="px-3.5 py-2 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold rounded-xl shrink-0 cursor-pointer"
-              >
-                {promotingAdmin ? 'Saving...' : 'Make Admin'}
-              </button>
-            </form>
+            {/* Super Admin Only: Manage Admins & Activity Logs Button */}
+            {isSuperAdmin && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                      <UserPlus className="w-4 h-4 text-[#330285]" />
+                      Super Admin Controls
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Manage admins and audit listing history.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openLogsModal}
+                    className="px-3 py-1.5 bg-[#f3effa] hover:bg-[#e7def7] text-[#330285] text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <ClipboardList className="w-3.5 h-3.5" />
+                    View Logs
+                  </button>
+                </div>
 
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <p className="text-xs font-semibold text-slate-700">
-                Current Admins ({adminList.length})
-              </p>
-              {adminList.length === 0 ? (
-                <p className="text-xs text-slate-500">No additional admins added yet.</p>
+                {adminActionMsg && (
+                  <div className="p-2.5 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium">
+                    {adminActionMsg}
+                  </div>
+                )}
+
+                <form onSubmit={handleMakeAdmin} className="flex gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    placeholder="e.g., teammate@college.ac.in"
+                    className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={promotingAdmin}
+                    className="px-3.5 py-2 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold rounded-xl shrink-0 cursor-pointer"
+                  >
+                    {promotingAdmin ? 'Saving...' : 'Make Admin'}
+                  </button>
+                </form>
+
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <p className="text-xs font-semibold text-slate-700">
+                    Current Admins ({adminList.length})
+                  </p>
+                  {adminList.length === 0 ? (
+                    <p className="text-xs text-slate-500">No additional admins added yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {adminList.map((admin) => (
+                        <div
+                          key={admin.id}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {admin.full_name}
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">{admin.email}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAdmin(admin)}
+                            className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* My Posted Listings */}
+            <div className="md:bg-white md:rounded-2xl md:border md:border-slate-200 md:p-5 md:shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-bold text-slate-900">
+                  My Posted Listings ({myListings.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={onGoToPost}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#330285] cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  Add New
+                </button>
+              </div>
+
+              {loading ? (
+                <p className="text-xs text-slate-500 text-center py-6">Loading your listings...</p>
+              ) : myListings.length === 0 ? (
+                <div className="bg-white md:bg-slate-50 rounded-2xl border border-slate-200 p-6 text-center">
+                  <Building2 className="w-8 h-8 text-[#330285]/30 mx-auto mb-2" />
+                  <p className="text-xs text-slate-500">
+                    You haven't posted any PG or flatmate listings yet.
+                  </p>
+                </div>
               ) : (
-                <div className="space-y-2">
-                  {adminList.map((admin) => (
+                <div className="space-y-3">
+                  {myListings.map((item) => (
                     <div
-                      key={admin.id}
-                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200"
+                      key={item.id}
+                      onClick={() => onSelectListing(item)}
+                      className="bg-white md:bg-slate-50/70 rounded-2xl border border-slate-200 p-3.5 flex items-center justify-between gap-3 shadow-sm md:shadow-none hover:border-[#330285]/30 transition cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 truncate">
-                          {admin.full_name}
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[#330285] bg-[#f3effa] px-2 py-0.5 rounded">
+                          {item.category === 'PG' ? 'PG Room' : 'Flatmate'}
+                        </span>
+                        <h4 className="text-sm font-bold text-slate-900 truncate mt-1">
+                          {item.title}
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          ₹{item.rent.toLocaleString('en-IN')}/mo • {item.distance_km} km
                         </p>
-                        <p className="text-[11px] text-slate-500 truncate">{admin.email}</p>
                       </div>
+
                       <button
                         type="button"
-                        onClick={() => handleRemoveAdmin(admin)}
-                        className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        onClick={(e) => handleDeleteListing(e, item)}
+                        className="p-2 rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 transition cursor-pointer shrink-0"
+                        aria-label="Delete listing"
                       >
-                        <UserMinus className="w-3.5 h-3.5" />
-                        Remove
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   ))}
@@ -645,195 +861,6 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
               )}
             </div>
           </div>
-        )}
-
-        {/* Academic Details & Verification */}
-        {!isAdmin && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3.5">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Student Academic Details
-              </h3>
-              {!canSubmitVerification && profile?.college_name && (
-                <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
-                  <p><span className="font-semibold">College:</span> {profile.college_name}</p>
-                  <p><span className="font-semibold">Course:</span> {profile.course}</p>
-                  <p><span className="font-semibold">Year:</span> {profile.current_year} (Graduating {profile.grad_year})</p>
-                </div>
-              )}
-            </div>
-
-            {saveMsg && (
-              <div className="p-3 rounded-xl bg-[#f3effa] text-[#330285] text-xs font-medium leading-relaxed">
-                {saveMsg}
-              </div>
-            )}
-
-            {canSubmitVerification && (
-              <form onSubmit={handleSaveVerification} className="space-y-3.5 pt-2 border-t border-slate-100">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    College / University Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={collegeName}
-                    onChange={(e) => setCollegeName(e.target.value)}
-                    placeholder="e.g., Delhi Technological University"
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Course / Branch
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={course}
-                    onChange={(e) => setCourse(e.target.value)}
-                    placeholder="e.g., B.Tech CSE"
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Current Year
-                    </label>
-                    <select
-                      value={currentYear}
-                      onChange={(e) => setCurrentYear(e.target.value)}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#330285]"
-                    >
-                      <option>1st Year</option>
-                      <option>2nd Year</option>
-                      <option>3rd Year</option>
-                      <option>4th Year</option>
-                      <option>Postgraduate</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Graduation Year
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="2020"
-                      max="2035"
-                      value={gradYear}
-                      onChange={(e) => setGradYear(e.target.value)}
-                      placeholder="e.g., 2028"
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-                    />
-                  </div>
-                </div>
-
-                {gradYear && Number(gradYear) < currentCalendarYear && (
-                  <p className="text-[11px] text-red-600">
-                    Note: Graduation year is in the past—alumni accounts cannot post new listings.
-                  </p>
-                )}
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    College ID Card Photo
-                  </label>
-                  {idPreview && (
-                    <img
-                      src={idPreview}
-                      alt="College ID Preview"
-                      onContextMenu={(e) => e.preventDefault()}
-                      draggable={false}
-                      className="w-full h-32 object-cover rounded-xl border border-slate-200 mb-2 select-none"
-                    />
-                  )}
-                  <label className="flex items-center justify-center gap-2 py-2.5 px-3 border border-dashed border-[#330285]/40 rounded-xl text-xs font-semibold text-[#330285] bg-[#f3effa]/50 cursor-pointer hover:bg-[#f3effa]">
-                    <Upload className="w-4 h-4" />
-                    {idPreview ? 'Replace College ID Photo' : 'Upload College ID Photo'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleIdFileChange}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-full py-2.5 bg-[#330285] hover:bg-[#260166] disabled:bg-[#330285]/60 text-white text-xs font-semibold rounded-xl cursor-pointer"
-                >
-                  {saving ? 'Submitting...' : 'Submit for Student Verification'}
-                </button>
-              </form>
-            )}
-          </div>
-        )}
-
-        {/* My Posted Listings */}
-        <div>
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-bold text-slate-900">
-              My Posted Listings ({myListings.length})
-            </h3>
-            <button
-              type="button"
-              onClick={onGoToPost}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#330285] cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              Add New
-            </button>
-          </div>
-
-          {loading ? (
-            <p className="text-xs text-slate-500 text-center py-6">Loading your listings...</p>
-          ) : myListings.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center">
-              <Building2 className="w-8 h-8 text-[#330285]/30 mx-auto mb-2" />
-              <p className="text-xs text-slate-500">
-                You haven't posted any PG or flatmate listings yet.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {myListings.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => onSelectListing(item)}
-                  className="bg-white rounded-2xl border border-slate-200 p-3.5 flex items-center justify-between gap-3 shadow-sm cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-[#330285] bg-[#f3effa] px-2 py-0.5 rounded">
-                      {item.category === 'PG' ? 'PG Room' : 'Flatmate'}
-                    </span>
-                    <h4 className="text-sm font-bold text-slate-900 truncate mt-1">
-                      {item.title}
-                    </h4>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      ₹{item.rent.toLocaleString('en-IN')}/mo • {item.distance_km} km
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={(e) => handleDeleteListing(e, item)}
-                    className="p-2 rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 transition cursor-pointer shrink-0"
-                    aria-label="Delete listing"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
 
@@ -917,7 +944,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       {/* In-App Admin Verification Detail Modal */}
       {reviewStudent && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-xl">
+          <div className="bg-white rounded-2xl max-w-md md:max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-xl">
             <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between z-10">
               <h3 className="text-sm font-bold text-[#330285]">
                 Student Verification Details
@@ -1035,7 +1062,7 @@ export default function ProfileScreen({ session, onSelectListing, onGoToPost }) 
       {/* Super Admin Paginated Activity Logs Modal */}
       {showLogsModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <div className="bg-white rounded-2xl max-w-md md:max-w-2xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
             <div className="bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#330285]">
                 Listing Activity Logs
