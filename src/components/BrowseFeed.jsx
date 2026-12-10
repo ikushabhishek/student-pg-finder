@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import ConfirmModal from './ConfirmModal'
+import { formatPostedTime } from '../utils/timeAgo'
 import {
   MapPin,
   Bookmark,
@@ -11,6 +12,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  Clock,
 } from 'lucide-react'
 
 function CardCarousel({ images, fallbackImage, title }) {
@@ -382,22 +384,32 @@ export default function BrowseFeed({
                       </div>
                     </div>
 
-                    {/* Verified Badge + ALL Amenity Tags */}
-                    <div className="flex flex-wrap items-center gap-1.5 mt-3">
-                      {item.profiles?.is_verified && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <BadgeCheck className="w-3.5 h-3.5" />
-                          Verified
-                        </span>
+                    <div>
+                      {/* Verified Badge + ALL Amenity Tags */}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                        {item.profiles?.is_verified && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <BadgeCheck className="w-3.5 h-3.5" />
+                            Verified
+                          </span>
+                        )}
+                        {item.tags?.map((tag, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#f3effa] text-[#330285]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* Posted Time & Date */}
+                      {item.created_at && (
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-1.5 text-[11px] text-slate-400">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>{formatPostedTime(item.created_at)}</span>
+                        </div>
                       )}
-                      {item.tags?.map((tag, idx) => (
-                        <span
-                          key={idx}
-                          className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#f3effa] text-[#330285]"
-                        >
-                          {tag}
-                        </span>
-                      ))}
                     </div>
                   </div>
                 </div>

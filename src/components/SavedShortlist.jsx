@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Bookmark, MapPin, Trash2, Building2 } from 'lucide-react'
+import { Bookmark, MapPin, Trash2, Building2, Clock } from 'lucide-react'
 import ConfirmModal from './ConfirmModal'
+import { formatPostedTime } from '../utils/timeAgo'
 
 export default function SavedShortlist({
   savedListings,
@@ -91,14 +92,23 @@ export default function SavedShortlist({
                     </h3>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs mt-2">
-                    <span className="font-bold text-[#330285]">
-                      ₹{item.rent.toLocaleString('en-IN')}/mo
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-slate-500">
-                      <MapPin className="w-3 h-3" />
-                      {item.distance_km} km
-                    </span>
+                  <div>
+                    <div className="flex items-center justify-between text-xs mt-1.5">
+                      <span className="font-bold text-[#330285]">
+                        ₹{item.rent.toLocaleString('en-IN')}/mo
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-slate-500">
+                        <MapPin className="w-3 h-3" />
+                        {item.distance_km} km
+                      </span>
+                    </div>
+
+                    {item.created_at && (
+                      <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-1 truncate">
+                        <Clock className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{formatPostedTime(item.created_at)}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

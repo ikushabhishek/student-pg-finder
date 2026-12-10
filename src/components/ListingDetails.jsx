@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import ConfirmModal from './ConfirmModal'
+import { formatPostedTime } from '../utils/timeAgo'
 import {
   ArrowLeft,
   Bookmark,
@@ -13,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Clock,
 } from 'lucide-react'
 
 export default function ListingDetails({
@@ -227,6 +229,13 @@ export default function ListingDetails({
                 <span>•</span>
                 <span className="font-medium">Preferred: {listing.gender}</span>
               </div>
+
+              {listing.created_at && (
+                <div className="flex items-center gap-1.5 mt-2 text-xs text-slate-400">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{formatPostedTime(listing.created_at)}</span>
+                </div>
+              )}
 
               {listing.maps_url && (
                 <a
