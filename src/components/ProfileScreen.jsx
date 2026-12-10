@@ -76,7 +76,7 @@ export default function ProfileScreen({
   const [logsSearch, setLogsSearch] = useState('')
   const [hasMoreLogs, setHasMoreLogs] = useState(false)
 
-  // Delete account error state
+  // Account deactivation error state
   const [deleteAccountError, setDeleteAccountError] = useState('')
 
   // Global Confirm Modal state
@@ -96,14 +96,6 @@ export default function ProfileScreen({
       return value.split(marker)[1]
     }
     return value
-  }
-
-  const extractPublicBucketPath = (url, bucketName) => {
-    if (!url) return null
-    const marker = `/storage/v1/object/public/${bucketName}/`
-    const idx = url.indexOf(marker)
-    if (idx !== -1) return decodeURIComponent(url.slice(idx + marker.length))
-    return null
   }
 
   const loadPrivateIdBlob = async (storedValue) => {
@@ -504,49 +496,17 @@ export default function ProfileScreen({
     })
   }
 
-  const executeDeleteAccount = async () => {
+  const executeDeactivateAccount = async () => {
     setDeleteAccountError('')
     try {
-      // 1. Clean up private student ID file
-      const studentIdPath = extractStoragePath(profile?.student_id_url)
-      if (studentIdPath) {
-        await supabase.storage.from('student-ids').remove([studentIdPath])
-      }
-
-      // 2. Clean up profile avatar
-      const avatarPath = extractPublicBucketPath(profile?.avatar_url, 'avatars')
-      if (avatarPath) {
-        await supabase.storage.from('avatars').remove([avatarPath])
-      }
-
-      // 3. Clean up all uploaded listing photos owned by this user
-      const listingImagePaths = []
-      ;(myListings || []).forEach((listing) => {
-        const urls =
-          listing.images && listing.images.length > 0
-            ? listing.images
-            : listing.image_url
-            ? [listing.image_url]
-            : []
-        urls.forEach((u) => {
-          const p = extractPublicBucketPath(u, 'listing-images')
-          if (p) listingImagePaths.push(p)
-        })
-      })
-      if (listingImagePaths.length > 0) {
-        await supabase.storage.from('listing-images').remove(listingImagePaths)
-      }
-
-      // 4. Delete database rows and auth user via SECURITY DEFINER RPC
-      const { error } = await supabase.rpc('delete_my_account')
+      const { error } = await supabase.rpc('deactivate_my_account')
       if (error) throw error
 
-      // 5. Sign out locally and redirect to home
       await supabase.auth.signOut()
       window.location.href = '/'
     } catch (err) {
       setDeleteAccountError(
-        err.message || 'Could not delete account. Please try again.'
+        err.message || 'Could not deactivate account. Please try again.'
       )
     }
   }
@@ -554,14 +514,14 @@ export default function ProfileScreen({
   const handleDeleteAccountClick = () => {
     setDeleteAccountError('')
     setConfirmState({
-      title: 'Delete Account Permanently?',
+      title: 'Deactivate & Schedule Deletion?',
       message:
-        'This will permanently erase your profile, posted listings, saved shortlist, messages, and uploaded photos. This action cannot be undone.',
-      confirmText: 'Delete Account',
+        'Your profile and listings will be hidden immediately and permanently deleted after 30 days. You can cancel anytime by simply signing back in within 30 days.',
+      confirmText: 'Deactivate Account',
       variant: 'danger',
       onConfirm: async () => {
         setConfirmLoading(true)
-        await executeDeleteAccount()
+        await executeDeactivateAccount()
         setConfirmLoading(false)
         setConfirmState(null)
       },
@@ -613,7 +573,7 @@ export default function ProfileScreen({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 items-start">
-          {/* Left Column: Identity Card + Academic Details + Danger Zone */}
+          {/* Left Column: Identity Card + Academic Details */}
           <div className="md:col-span-5 space-y-5">
             {/* Student Identity Card */}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
@@ -820,34 +780,6 @@ export default function ProfileScreen({
                 )}
               </div>
             )}
-
-            {/* Danger Zone: Permanent Account Deletion */}
-            <div className="bg-white rounded-2xl border border-red-200/80 p-5 shadow-sm space-y-3">
-              <div>
-                <h3 className="text-sm font-bold text-red-700 flex items-center gap-1.5">
-                  <ShieldAlert className="w-4 h-4" />
-                  Danger Zone
-                </h3>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Permanently delete your CozyGrad account along with your profile, listings, shortlist, messages, and uploaded photos.
-                </p>
-              </div>
-
-              {deleteAccountError && (
-                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
-                  {deleteAccountError}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={handleDeleteAccountClick}
-                className="w-full py-2.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete Account Permanently
-              </button>
-            </div>
           </div>
 
           {/* Right Column: Admin Panels + My Posted Listings */}
@@ -1045,6 +977,20 @@ export default function ProfileScreen({
               )}
             </div>
           </div>
+        </div>
+
+        {/* Subtle Account Deactivation Link */}
+        <div className="mt-10 pt-4 border-t border-slate-200/70 text-center">
+          {deleteAccountError && (
+            <p className="text-xs text-red-600 mb-2">{deleteAccountError}</p>
+          )}
+          <button
+            type="button"
+            onClick={handleDeleteAccountClick}
+            className="text-[11px] font-medium text-slate-400 hover:text-red-500 underline underline-offset-2 transition cursor-pointer"
+          >
+            Deactivate or delete account
+          </button>
         </div>
       </div>
 

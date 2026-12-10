@@ -47,16 +47,22 @@ export default function App() {
 
   const ensureProfile = async (user) => {
     if (!user) return
-    await supabase.from('profiles').upsert(
-      {
-        id: user.id,
-        full_name: user.user_metadata?.full_name || 'CozyGrad Student',
-        email: user.email,
-        is_verified: false,
-        verification_status: 'unverified',
-      },
-      { onConflict: 'id', ignoreDuplicates: true }
-    )
+    try {
+      await supabase.from('profiles').upsert(
+        {
+          id: user.id,
+          full_name: user.user_metadata?.full_name || 'CozyGrad Student',
+          email: user.email,
+          is_verified: false,
+          verification_status: 'unverified',
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      )
+      // Automatically reactivate if the user logs back in within the 30-day window
+      await supabase.rpc('reactivate_my_account')
+    } catch (err) {
+      console.error('Error ensuring or reactivating profile:', err)
+    }
   }
 
   const fetchUnreadCount = async (userId) => {
@@ -122,25 +128,24 @@ export default function App() {
         initialUrl.listingId ? fetchListingById(initialUrl.listingId) : Promise.resolve(),
       ])
 
-      setSession(session)
       if (session?.user) {
-        ensureProfile(session.user)
+        await ensureProfile(session.user)
         fetchUnreadCount(session.user.id)
         fetchSavedListings(session.user.id)
       }
+      setSession(session)
       setLoading(false)
     }
 
     init()
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setSession(session)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         setIsResettingPassword(true)
       }
       if (session?.user) {
         setShowAuthForGuest(false)
-        ensureProfile(session.user)
+        await ensureProfile(session.user)
         fetchUnreadCount(session.user.id)
         fetchSavedListings(session.user.id)
       } else {
@@ -149,6 +154,7 @@ export default function App() {
         setActiveChat(null)
         setEditingListing(null)
       }
+      setSession(session)
     })
 
     const handlePopState = () => {
