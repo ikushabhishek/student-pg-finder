@@ -112,17 +112,68 @@ const getPlainTextLength = (rawHtml) => {
 
 const initialHtmlFromDescription = (desc) => {
     if (!desc || !desc.trim()) return ''
-    if (/<(h3|p|ul|ol|li|strong|b|em|i|br)\b/i.test(desc)) {
+    if (/<(h1|h2|h3|p|div|ul|ol|li|strong|b|em|i|br)\b/i.test(desc)) {
         return sanitizeRichHtml(desc)
     }
-    return desc
-        .split('\n')
-        .map((line) =>
-            line.trim()
-                ? `<p>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
-                : '<p><br></p>'
-        )
-        .join('')
+
+    const escapeHtml = (str) =>
+        str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const formatInline = (str) =>
+        escapeHtml(str).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+
+    const lines = desc.split('\n')
+    const html = []
+    let inUl = false
+    let inOl = false
+
+    const closeLists = () => {
+        if (inUl) {
+            html.push('</ul>')
+            inUl = false
+        }
+        if (inOl) {
+            html.push('</ol>')
+            inOl = false
+        }
+    }
+
+    lines.forEach((rawLine) => {
+        const line = rawLine.trim()
+        if (!line) {
+            closeLists()
+            return
+        }
+        if (line.startsWith('### ')) {
+            closeLists()
+            html.push(`<h3>${formatInline(line.slice(4))}</h3>`)
+        } else if (/^[-•*]\s+/.test(line)) {
+            if (inOl) {
+                html.push('</ol>')
+                inOl = false
+            }
+            if (!inUl) {
+                html.push('<ul>')
+                inUl = true
+            }
+            html.push(`<li>${formatInline(line.replace(/^[-•*]\s+/, ''))}</li>`)
+        } else if (/^\d+\.\s+/.test(line)) {
+            if (inUl) {
+                html.push('</ul>')
+                inUl = false
+            }
+            if (!inOl) {
+                html.push('<ol>')
+                inOl = true
+            }
+            html.push(`<li>${formatInline(line.replace(/^\d+\.\s+/, ''))}</li>`)
+        } else {
+            closeLists()
+            html.push(`<p>${formatInline(line)}</p>`)
+        }
+    })
+
+    closeLists()
+    return html.join('')
 }
 
 const compressImage = (file) =>
@@ -189,12 +240,15 @@ export default function PostListing({
     const [errorMsg, setErrorMsg] = useState('')
 
     const editorRef = useRef(null)
+    const lastSyncedKeyRef = useRef(null)
 
     const isEditing = Boolean(editingListing)
     const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin'
     const currentCalendarYear = new Date().getFullYear()
 
     useEffect(() => {
+        lastSyncedKeyRef.current = null
+
         if (editingListing) {
             setCategory(editingListing.category || 'PG')
             setTitle(editingListing.title || '')
@@ -221,7 +275,6 @@ export default function PostListing({
             setSelectedTags(editingListing.tags || [])
             const html = initialHtmlFromDescription(editingListing.description || '')
             setDescription(html)
-            if (editorRef.current) editorRef.current.innerHTML = html
             const initialImgs =
                 editingListing.images && editingListing.images.length > 0
                     ? editingListing.images
@@ -244,7 +297,6 @@ export default function PostListing({
             setGender('Boys')
             setSelectedTags(['Wi-Fi'])
             setDescription('')
-            if (editorRef.current) editorRef.current.innerHTML = ''
             setExistingImages([])
             setImageFiles([])
             setErrorMsg('')
@@ -268,6 +320,22 @@ export default function PostListing({
     const isAlumni =
         profile?.grad_year && Number(profile.grad_year) < currentCalendarYear
     const canPost = isAdmin || (profile?.is_verified === true && !isAlumni)
+
+    // Populate the contentEditable editor once checkingAccess finishes and the form is mounted
+    useEffect(() => {
+        if (checkingAccess || !canPost || !editorRef.current) return
+
+        const syncKey = editingListing?.id ? `edit-${editingListing.id}` : 'new-listing'
+        if (lastSyncedKeyRef.current === syncKey) return
+
+        const html = editingListing
+            ? initialHtmlFromDescription(editingListing.description || '')
+            : ''
+
+        editorRef.current.innerHTML = html
+        setDescription(html)
+        lastSyncedKeyRef.current = syncKey
+    }, [checkingAccess, canPost, editingListing])
 
     const totalPhotoCount = existingImages.length + imageFiles.length
     const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)

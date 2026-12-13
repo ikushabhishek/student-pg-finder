@@ -18,173 +18,285 @@ import {
   ExternalLink,
   Clock,
   Pencil,
+  ScrollText,
+  Zap,
+  Utensils,
+  CalendarClock,
+  ShieldCheck,
+  FileText,
 } from 'lucide-react'
 
-const renderRichNode = (node, key) => {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent
+const getSectionTheme = (title = '') => {
+  const t = title.toLowerCase()
+  if (/(electric|water|bill|wifi|wi-fi|utility|power)/.test(t)) {
+    return {
+      Icon: Zap,
+      badgeBg: 'bg-amber-50 text-amber-700 border-amber-200/80',
+      accent: 'border-l-amber-400',
+    }
   }
-  if (node.nodeType !== Node.ELEMENT_NODE) return null
+  if (/(food|mess|meal|tiffin|breakfast|lunch|dinner|kitchen)/.test(t)) {
+    return {
+      Icon: Utensils,
+      badgeBg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+      accent: 'border-l-emerald-400',
+    }
+  }
+  if (/(rent|deposit|leaving|notice|payment|due|fee)/.test(t)) {
+    return {
+      Icon: CalendarClock,
+      badgeBg: 'bg-violet-50 text-[#330285] border-violet-200/80',
+      accent: 'border-l-[#330285]',
+    }
+  }
+  if (/(gate|curfew|visitor|guest|rule|timing|entry)/.test(t)) {
+    return {
+      Icon: ShieldCheck,
+      badgeBg: 'bg-sky-50 text-sky-700 border-sky-200/80',
+      accent: 'border-l-sky-400',
+    }
+  }
+  return {
+    Icon: FileText,
+    badgeBg: 'bg-slate-100 text-slate-700 border-slate-200',
+    accent: 'border-l-slate-400',
+  }
+}
 
-  const tag = node.tagName.toUpperCase()
-  const children = Array.from(node.childNodes).map((child, idx) =>
-    renderRichNode(child, `${key}-${idx}`)
-  )
-
-  switch (tag) {
-    case 'H3':
-      return (
-        <h3 key={key} className="text-sm font-bold text-[#330285] pt-2 first:pt-0">
-          {children}
-        </h3>
-      )
-    case 'P':
-    case 'DIV':
-      return (
-        <p key={key} className="text-sm text-slate-600 leading-relaxed">
-          {children}
-        </p>
-      )
-    case 'STRONG':
-    case 'B':
+const renderRichInline = (nodes, keyPrefix = 'n') =>
+  Array.from(nodes).map((node, idx) => {
+    const key = `${keyPrefix}-${idx}`
+    if (node.nodeType === Node.TEXT_NODE) {
+      return <span key={key}>{node.textContent}</span>
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return null
+    const tag = node.tagName.toUpperCase()
+    if (tag === 'STRONG' || tag === 'B') {
       return (
         <strong key={key} className="font-semibold text-slate-900">
-          {children}
+          {renderRichInline(node.childNodes, key)}
         </strong>
       )
-    case 'EM':
-    case 'I':
+    }
+    if (tag === 'EM' || tag === 'I') {
       return (
-        <em key={key} className="italic">
-          {children}
+        <em key={key} className="italic text-slate-700">
+          {renderRichInline(node.childNodes, key)}
         </em>
       )
-    case 'UL':
-      return (
-        <ul key={key} className="list-disc pl-5 space-y-1 text-sm text-slate-600">
-          {children}
-        </ul>
-      )
-    case 'OL':
-      return (
-        <ol key={key} className="list-decimal pl-5 space-y-1 text-sm text-slate-600">
-          {children}
-        </ol>
-      )
-    case 'LI':
-      return <li key={key}>{children}</li>
-    case 'BR':
-      return <br key={key} />
-    default:
-      return <span key={key}>{children}</span>
-  }
-}
-
-const renderInlineBold = (text) => {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g)
-  return parts.map((part, idx) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-slate-900">
-          {part.slice(2, -2)}
-        </strong>
-      )
     }
-    return <span key={idx}>{part}</span>
+    if (tag === 'BR') return <br key={key} />
+    return <span key={key}>{renderRichInline(node.childNodes, key)}</span>
   })
-}
 
-const renderFormattedRules = (text) => {
-  if (!text || !text.trim()) {
-    return (
-      <p className="text-sm text-slate-500">
-        No additional rules or important information provided.
-      </p>
-    )
-  }
+const parseRulesSections = (raw = '') => {
+  if (!raw || !raw.trim()) return []
 
-  // 1. Render rich HTML from the visual WYSIWYG editor safely
-  if (/<(h3|p|div|ul|ol|li|strong|b|em|i|br)\b/i.test(text)) {
-    const parser = new DOMParser()
-    const doc = parser.parseFromString(text, 'text/html')
-    return (
-      <div className="space-y-1.5">
-        {Array.from(doc.body.childNodes).map((node, idx) =>
-          renderRichNode(node, `rich-${idx}`)
-        )}
-      </div>
-    )
-  }
+  const escapeHtml = (str) =>
+    str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-  // 2. Backward-compatible Markdown & plain-text fallback
-  const lines = text.split('\n')
-  const blocks = []
-  let bulletBuffer = []
-  let numberedBuffer = []
+  const html = /<(h1|h2|h3|p|div|ul|ol|li|strong|b|em|i|br)\b/i.test(raw)
+    ? raw
+    : raw
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l) => {
+          const bolded = escapeHtml(l).replace(
+            /\*\*([^*]+)\*\*/g,
+            '<strong>$1</strong>'
+          )
+          if (bolded.startsWith('### ')) return `<h3>${bolded.slice(4)}</h3>`
+          if (/^[-•*]\s+/.test(bolded)) {
+            return `<ul><li>${bolded.replace(/^[-•*]\s+/, '')}</li></ul>`
+          }
+          if (/^\d+\.\s+/.test(bolded)) {
+            return `<ol><li>${bolded.replace(/^\d+\.\s+/, '')}</li></ol>`
+          }
+          return `<p>${bolded}</p>`
+        })
+        .join('')
 
-  const flushBullets = (keyPrefix) => {
-    if (bulletBuffer.length > 0) {
-      blocks.push(
-        <ul key={`ul-${keyPrefix}`} className="list-disc pl-5 space-y-1 text-sm text-slate-600">
-          {bulletBuffer.map((item, i) => (
-            <li key={i}>{renderInlineBold(item)}</li>
-          ))}
-        </ul>
-      )
-      bulletBuffer = []
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const sections = []
+  let current = { title: null, items: [] }
+
+  const pushCurrent = () => {
+    if (current.title || current.items.length > 0) {
+      sections.push(current)
     }
   }
 
-  const flushNumbered = (keyPrefix) => {
-    if (numberedBuffer.length > 0) {
-      blocks.push(
-        <ol key={`ol-${keyPrefix}`} className="list-decimal pl-5 space-y-1 text-sm text-slate-600">
-          {numberedBuffer.map((item, i) => (
-            <li key={i}>{renderInlineBold(item)}</li>
-          ))}
-        </ol>
-      )
-      numberedBuffer = []
-    }
-  }
-
-  lines.forEach((rawLine, idx) => {
-    const line = rawLine.trim()
-    if (!line) {
-      flushBullets(idx)
-      flushNumbered(idx)
+  Array.from(doc.body.childNodes).forEach((node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const txt = node.textContent.trim()
+      if (txt) current.items.push({ type: 'text', text: txt })
       return
     }
+    if (node.nodeType !== Node.ELEMENT_NODE) return
 
-    if (line.startsWith('### ')) {
-      flushBullets(idx)
-      flushNumbered(idx)
-      blocks.push(
-        <h3 key={`h-${idx}`} className="text-sm font-bold text-[#330285] pt-2 first:pt-0">
-          {renderInlineBold(line.slice(4))}
-        </h3>
-      )
-    } else if (/^[-•*]\s+/.test(line)) {
-      flushNumbered(idx)
-      bulletBuffer.push(line.replace(/^[-•*]\s+/, ''))
-    } else if (/^\d+\.\s+/.test(line)) {
-      flushBullets(idx)
-      numberedBuffer.push(line.replace(/^\d+\.\s+/, ''))
+    const tag = node.tagName.toUpperCase()
+    if (tag === 'H1' || tag === 'H2' || tag === 'H3') {
+      pushCurrent()
+      current = { title: node.textContent.trim(), items: [] }
+    } else if (tag === 'UL' || tag === 'OL') {
+      const lis = Array.from(node.querySelectorAll(':scope > li'))
+      lis.forEach((li, index) => {
+        const rawText = li.textContent.trim()
+        if (!rawText) return
+        const colonIdx = rawText.indexOf(':')
+        const hasLabel = colonIdx > 0 && colonIdx < 32 && tag === 'UL'
+        if (hasLabel) {
+          current.items.push({
+            type: 'kv',
+            label: rawText.slice(0, colonIdx).trim(),
+            value: rawText.slice(colonIdx + 1).trim(),
+          })
+        } else {
+          current.items.push({
+            type: tag === 'OL' ? 'numbered' : 'bullet',
+            order: index + 1,
+            nodes: li.childNodes,
+          })
+        }
+      })
     } else {
-      flushBullets(idx)
-      flushNumbered(idx)
-      blocks.push(
-        <p key={`p-${idx}`} className="text-sm text-slate-600 leading-relaxed">
-          {renderInlineBold(line)}
-        </p>
-      )
+      const txt = node.textContent.trim()
+      if (txt) {
+        current.items.push({ type: 'paragraph', nodes: node.childNodes })
+      }
     }
   })
 
-  flushBullets('end')
-  flushNumbered('end')
+  pushCurrent()
+  return sections
+}
 
-  return <div className="space-y-2">{blocks}</div>
+function RulesAndRegulationsCard({ content }) {
+  const sections = parseRulesSections(content)
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Header */}
+      <div className="px-5 py-4 bg-gradient-to-r from-[#330285]/[0.05] via-purple-50/40 to-white border-b border-slate-100 flex items-center gap-3">
+        <div className="w-9 h-9 rounded-xl bg-[#330285]/10 text-[#330285] flex items-center justify-center shrink-0">
+          <ScrollText className="w-4 h-4" />
+        </div>
+        <div>
+          <h2 className="text-sm md:text-base font-bold text-slate-900">
+            Rules, Regulations &amp; Important Info
+          </h2>
+          <p className="text-xs text-slate-500">
+            Utility charges, food timings, rent &amp; leaving guidelines
+          </p>
+        </div>
+      </div>
+
+      {/* Section Cards */}
+      <div className="p-4 sm:p-5">
+        {sections.length === 0 ? (
+          <p className="text-sm text-slate-500 italic">
+            No additional rules or important information provided.
+          </p>
+        ) : (
+          <div
+            className={`grid gap-3.5 ${
+              sections.length > 1 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            {sections.map((sec, sIdx) => {
+              const { Icon, badgeBg, accent } = getSectionTheme(sec.title || '')
+              return (
+                <div
+                  key={sIdx}
+                  className={`rounded-xl border border-slate-200/80 border-l-4 ${accent} bg-slate-50/60 p-4 flex flex-col gap-3`}
+                >
+                  {sec.title && (
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`inline-flex items-center justify-center w-7 h-7 rounded-lg border ${badgeBg} shrink-0`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </span>
+                      <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                        {sec.title}
+                      </h3>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    {sec.items.map((item, iIdx) => {
+                      if (item.type === 'kv') {
+                        return (
+                          <div
+                            key={iIdx}
+                            className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-3 py-1.5 border-b border-slate-200/60 last:border-b-0 text-sm"
+                          >
+                            <span className="font-semibold text-slate-700 shrink-0">
+                              {item.label}
+                            </span>
+                            <span className="text-slate-600 sm:text-right">
+                              {item.value || '—'}
+                            </span>
+                          </div>
+                        )
+                      }
+                      if (item.type === 'bullet') {
+                        return (
+                          <div
+                            key={iIdx}
+                            className="flex items-start gap-2.5 text-sm text-slate-600 leading-relaxed"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#330285]/70 mt-2 shrink-0" />
+                            <div>
+                              {renderRichInline(item.nodes, `${sIdx}-${iIdx}`)}
+                            </div>
+                          </div>
+                        )
+                      }
+                      if (item.type === 'numbered') {
+                        return (
+                          <div
+                            key={iIdx}
+                            className="flex items-start gap-2.5 text-sm text-slate-600 leading-relaxed"
+                          >
+                            <span className="text-xs font-bold text-[#330285] bg-[#330285]/10 rounded-md w-5 h-5 flex items-center justify-center mt-0.5 shrink-0">
+                              {item.order}
+                            </span>
+                            <div>
+                              {renderRichInline(item.nodes, `${sIdx}-${iIdx}`)}
+                            </div>
+                          </div>
+                        )
+                      }
+                      if (item.type === 'paragraph') {
+                        return (
+                          <p
+                            key={iIdx}
+                            className="text-sm text-slate-600 leading-relaxed"
+                          >
+                            {renderRichInline(item.nodes, `${sIdx}-${iIdx}`)}
+                          </p>
+                        )
+                      }
+                      return (
+                        <p
+                          key={iIdx}
+                          className="text-sm text-slate-600 leading-relaxed"
+                        >
+                          {item.text}
+                        </p>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  )
 }
 
 export default function ListingDetails({
@@ -284,7 +396,11 @@ export default function ListingDetails({
               className="p-2 rounded-full bg-slate-100 text-slate-700 hover:bg-[#f3effa] hover:text-[#330285] transition cursor-pointer"
               aria-label="Share listing"
             >
-              {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+              {copied ? (
+                <Check className="w-4 h-4 text-emerald-600" />
+              ) : (
+                <Share2 className="w-4 h-4" />
+              )}
             </button>
             <button
               type="button"
@@ -320,7 +436,9 @@ export default function ListingDetails({
                       <button
                         type="button"
                         onClick={() =>
-                          setPhotoIndex((i) => (i === 0 ? photos.length - 1 : i - 1))
+                          setPhotoIndex((i) =>
+                            i === 0 ? photos.length - 1 : i - 1
+                          )
                         }
                         className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 text-white hover:bg-black/75 cursor-pointer"
                         aria-label="Previous photo"
@@ -330,7 +448,9 @@ export default function ListingDetails({
                       <button
                         type="button"
                         onClick={() =>
-                          setPhotoIndex((i) => (i === photos.length - 1 ? 0 : i + 1))
+                          setPhotoIndex((i) =>
+                            i === photos.length - 1 ? 0 : i + 1
+                          )
                         }
                         className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/50 text-white hover:bg-black/75 cursor-pointer"
                         aria-label="Next photo"
@@ -362,23 +482,24 @@ export default function ListingDetails({
                     type="button"
                     onClick={() => setPhotoIndex(idx)}
                     className={`w-16 h-16 rounded-xl overflow-hidden shrink-0 border-2 cursor-pointer ${
-                      photoIndex === idx ? 'border-[#330285]' : 'border-transparent opacity-70'
+                      photoIndex === idx
+                        ? 'border-[#330285]'
+                        : 'border-transparent opacity-70'
                     }`}
                   >
-                    <img src={url} alt={`Thumb ${idx + 1}`} className="w-full h-full object-cover" />
+                    <img
+                      src={url}
+                      alt={`Thumb ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
                   </button>
                 ))}
               </div>
             )}
 
-            {/* Rules & Amenities (shown below photos on desktop, below title on mobile) */}
+            {/* Rules & Amenities (Desktop) */}
             <div className="hidden md:block space-y-4">
-              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                <h2 className="text-sm font-bold text-slate-900 mb-3">
-                  Rules, Regulations &amp; Important Info
-                </h2>
-                {renderFormattedRules(listing.description)}
-              </div>
+              <RulesAndRegulationsCard content={listing.description} />
 
               {listing.tags && listing.tags.length > 0 && (
                 <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
@@ -469,7 +590,9 @@ export default function ListingDetails({
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+                  <Bookmark
+                    className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`}
+                  />
                   {isSaved ? 'Saved' : 'Save'}
                 </button>
 
@@ -537,12 +660,7 @@ export default function ListingDetails({
 
             {/* Mobile-only Rules & Amenities */}
             <div className="md:hidden space-y-4">
-              <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-                <h2 className="text-sm font-bold text-slate-900 mb-2.5">
-                  Rules, Regulations &amp; Important Info
-                </h2>
-                {renderFormattedRules(listing.description)}
-              </div>
+              <RulesAndRegulationsCard content={listing.description} />
 
               {listing.tags && listing.tags.length > 0 && (
                 <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
