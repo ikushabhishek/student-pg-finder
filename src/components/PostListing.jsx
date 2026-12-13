@@ -14,12 +14,12 @@ import {
     Loader2,
     ExternalLink,
     Bold,
+    Italic,
     List,
     ListOrdered,
     Heading2,
     FileText,
-    Eye,
-    Pencil,
+    Eraser,
 } from 'lucide-react'
 
 const AVAILABLE_TAGS = [
@@ -37,130 +37,92 @@ const MAX_FILES = 15
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024 // 20 MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
 
-const FULL_RULES_TEMPLATE = `### Electricity & Water Bill
-- **Electricity:** Separate meter / ₹ per unit (or included)
-- **Water:** Included in monthly rent
-
-### Food & Mess Timings
-- **Breakfast:** 8:00 AM – 9:30 AM
-- **Lunch / Tiffin:** 1:00 PM – 2:30 PM
-- **Dinner:** 8:00 PM – 9:30 PM
-
-### Rent & Leaving Rules
-- **Rent Due Date:** 1st to 5th of every month
-- **Security Deposit:** 1 month rent (refundable on exit)
-- **Notice Period:** 30 days prior notice required before leaving
-
-### Gate & General Rules
-- **Gate Closing / Curfew:** Mention timing or 24/7 entry
-- **Visitors / Guests:** Mention allowed hours or restrictions`
+const FULL_RULES_TEMPLATE_HTML = `<h3>Electricity &amp; Water Bill</h3><ul><li><strong>Electricity:</strong> Separate meter / ₹ per unit (or included)</li><li><strong>Water:</strong> Included in monthly rent</li></ul><h3>Food &amp; Mess Timings</h3><ul><li><strong>Breakfast:</strong> 8:00 AM – 9:30 AM</li><li><strong>Lunch / Tiffin:</strong> 1:00 PM – 2:30 PM</li><li><strong>Dinner:</strong> 8:00 PM – 9:30 PM</li></ul><h3>Rent &amp; Leaving Rules</h3><ul><li><strong>Rent Due Date:</strong> 1st to 5th of every month</li><li><strong>Security Deposit:</strong> 1 month rent (refundable on exit)</li><li><strong>Notice Period:</strong> 30 days prior notice required before leaving</li></ul><h3>Gate &amp; General Rules</h3><ul><li><strong>Gate Closing / Curfew:</strong> Mention timing or 24/7 entry</li><li><strong>Visitors / Guests:</strong> Mention allowed hours or restrictions</li></ul>`
 
 const SECTION_SNIPPETS = [
     {
         label: '+ Electricity & Water',
-        text: `### Electricity & Water Bill\n- **Electricity:** \n- **Water:** `,
+        html: `<h3>Electricity &amp; Water Bill</h3><ul><li><strong>Electricity:</strong> </li><li><strong>Water:</strong> </li></ul>`,
     },
     {
         label: '+ Food Timings',
-        text: `### Food & Mess Timings\n- **Breakfast:** \n- **Dinner:** `,
+        html: `<h3>Food &amp; Mess Timings</h3><ul><li><strong>Breakfast:</strong> </li><li><strong>Dinner:</strong> </li></ul>`,
     },
     {
         label: '+ Rent & Leaving Rules',
-        text: `### Rent & Leaving Rules\n- **Rent Due Date:** \n- **Notice Period:** \n- **Security Deposit:** `,
+        html: `<h3>Rent &amp; Leaving Rules</h3><ul><li><strong>Rent Due Date:</strong> </li><li><strong>Notice Period:</strong> </li><li><strong>Security Deposit:</strong> </li></ul>`,
     },
 ]
 
-const renderInlineBold = (text) => {
-    const parts = text.split(/(\*\*[^*]+\*\*)/g)
-    return parts.map((part, idx) => {
-        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-            return (
-                <strong key={idx} className="font-semibold text-slate-900">
-                    {part.slice(2, -2)}
-                </strong>
-            )
+const ALLOWED_TAGS_SET = new Set([
+    'H3',
+    'P',
+    'DIV',
+    'BR',
+    'STRONG',
+    'B',
+    'EM',
+    'I',
+    'UL',
+    'OL',
+    'LI',
+])
+
+const sanitizeRichHtml = (rawHtml) => {
+    if (!rawHtml) return ''
+    const parser = new DOMParser()
+    const doc = parser.parseFromString(rawHtml, 'text/html')
+
+    const cleanNode = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            return node.textContent
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
         }
-        return <span key={idx}>{part}</span>
-    })
+        if (node.nodeType !== Node.ELEMENT_NODE) return ''
+
+        const tag = node.tagName.toUpperCase()
+        const inner = Array.from(node.childNodes).map(cleanNode).join('')
+
+        if (!ALLOWED_TAGS_SET.has(tag)) return inner
+        if (tag === 'BR') return '<br>'
+
+        const normalizedTag =
+            tag === 'B'
+                ? 'strong'
+                : tag === 'I'
+                ? 'em'
+                : tag === 'DIV'
+                ? 'p'
+                : tag.toLowerCase()
+
+        return `<${normalizedTag}>${inner}</${normalizedTag}>`
+    }
+
+    return Array.from(doc.body.childNodes).map(cleanNode).join('').trim()
 }
 
-const renderFormattedRules = (text) => {
-    if (!text.trim()) {
-        return (
-            <p className="text-xs text-slate-400 italic">
-                Nothing written yet. Switch to Write or tap &ldquo;Insert Full Template&rdquo; to get started.
-            </p>
+const getPlainTextLength = (rawHtml) => {
+    if (!rawHtml) return 0
+    const parser = new DOMParser()
+    const doc = parser.parseFromString(rawHtml, 'text/html')
+    return (doc.body.textContent || '').trim().length
+}
+
+const initialHtmlFromDescription = (desc) => {
+    if (!desc || !desc.trim()) return ''
+    if (/<(h3|p|ul|ol|li|strong|b|em|i|br)\b/i.test(desc)) {
+        return sanitizeRichHtml(desc)
+    }
+    return desc
+        .split('\n')
+        .map((line) =>
+            line.trim()
+                ? `<p>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
+                : '<p><br></p>'
         )
-    }
-
-    const lines = text.split('\n')
-    const blocks = []
-    let bulletBuffer = []
-    let numberedBuffer = []
-
-    const flushBullets = (keyPrefix) => {
-        if (bulletBuffer.length > 0) {
-            blocks.push(
-                <ul key={`ul-${keyPrefix}`} className="list-disc pl-5 space-y-1 text-sm text-slate-700">
-                    {bulletBuffer.map((item, i) => (
-                        <li key={i}>{renderInlineBold(item)}</li>
-                    ))}
-                </ul>
-            )
-            bulletBuffer = []
-        }
-    }
-
-    const flushNumbered = (keyPrefix) => {
-        if (numberedBuffer.length > 0) {
-            blocks.push(
-                <ol key={`ol-${keyPrefix}`} className="list-decimal pl-5 space-y-1 text-sm text-slate-700">
-                    {numberedBuffer.map((item, i) => (
-                        <li key={i}>{renderInlineBold(item)}</li>
-                    ))}
-                </ol>
-            )
-            numberedBuffer = []
-        }
-    }
-
-    lines.forEach((rawLine, idx) => {
-        const line = rawLine.trim()
-        if (!line) {
-            flushBullets(idx)
-            flushNumbered(idx)
-            return
-        }
-
-        if (line.startsWith('### ')) {
-            flushBullets(idx)
-            flushNumbered(idx)
-            blocks.push(
-                <h4 key={`h-${idx}`} className="text-sm font-bold text-[#330285] pt-2 first:pt-0">
-                    {renderInlineBold(line.slice(4))}
-                </h4>
-            )
-        } else if (/^[-•*]\s+/.test(line)) {
-            flushNumbered(idx)
-            bulletBuffer.push(line.replace(/^[-•*]\s+/, ''))
-        } else if (/^\d+\.\s+/.test(line)) {
-            flushBullets(idx)
-            numberedBuffer.push(line.replace(/^\d+\.\s+/, ''))
-        } else {
-            flushBullets(idx)
-            flushNumbered(idx)
-            blocks.push(
-                <p key={`p-${idx}`} className="text-sm text-slate-700 leading-relaxed">
-                    {renderInlineBold(line)}
-                </p>
-            )
-        }
-    })
-
-    flushBullets('end')
-    flushNumbered('end')
-
-    return <div className="space-y-2">{blocks}</div>
+        .join('')
 }
 
 const compressImage = (file) =>
@@ -214,13 +176,19 @@ export default function PostListing({
     const [gender, setGender] = useState('Boys')
     const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
     const [description, setDescription] = useState('')
-    const [rulesPreviewMode, setRulesPreviewMode] = useState(false)
+    const [activeFormats, setActiveFormats] = useState({
+        bold: false,
+        italic: false,
+        ul: false,
+        ol: false,
+        heading: false,
+    })
     const [existingImages, setExistingImages] = useState([]) // existing URLs when editing
     const [imageFiles, setImageFiles] = useState([]) // [{ file, preview }]
     const [loading, setLoading] = useState(false)
     const [errorMsg, setErrorMsg] = useState('')
 
-    const rulesTextareaRef = useRef(null)
+    const editorRef = useRef(null)
 
     const isEditing = Boolean(editingListing)
     const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin'
@@ -251,8 +219,9 @@ export default function PostListing({
             setLocationHint('')
             setGender(editingListing.gender || 'Boys')
             setSelectedTags(editingListing.tags || [])
-            setDescription(editingListing.description || '')
-            setRulesPreviewMode(false)
+            const html = initialHtmlFromDescription(editingListing.description || '')
+            setDescription(html)
+            if (editorRef.current) editorRef.current.innerHTML = html
             const initialImgs =
                 editingListing.images && editingListing.images.length > 0
                     ? editingListing.images
@@ -275,7 +244,7 @@ export default function PostListing({
             setGender('Boys')
             setSelectedTags(['Wi-Fi'])
             setDescription('')
-            setRulesPreviewMode(false)
+            if (editorRef.current) editorRef.current.innerHTML = ''
             setExistingImages([])
             setImageFiles([])
             setErrorMsg('')
@@ -303,83 +272,61 @@ export default function PostListing({
     const totalPhotoCount = existingImages.length + imageFiles.length
     const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)
     const totalMB = (totalBytes / (1024 * 1024)).toFixed(1)
+    const isRulesEmpty = getPlainTextLength(description) === 0
 
-    const applyFormatting = (type) => {
-        const textarea = rulesTextareaRef.current
-        if (!textarea) return
+    const syncEditorToState = () => {
+        if (!editorRef.current) return
+        setDescription(editorRef.current.innerHTML)
+    }
 
-        setRulesPreviewMode(false)
-        const start = textarea.selectionStart
-        const end = textarea.selectionEnd
-        const selected = description.slice(start, end)
-        let replacement = ''
-        let cursorOffset = 0
+    const updateToolbarState = () => {
+        try {
+            const block = (document.queryCommandValue('formatBlock') || '').toLowerCase()
+            setActiveFormats({
+                bold: document.queryCommandState('bold'),
+                italic: document.queryCommandState('italic'),
+                ul: document.queryCommandState('insertUnorderedList'),
+                ol: document.queryCommandState('insertOrderedList'),
+                heading: block === 'h3',
+            })
+        } catch {
+            // Ignore selection state errors when editor is not focused
+        }
+    }
 
-        if (type === 'bold') {
-            const inner = selected || 'bold text'
-            replacement = `**${inner}**`
-            cursorOffset = start + replacement.length
-        } else if (type === 'heading') {
-            const inner = selected || 'Section Title'
-            const prefix = start > 0 && description[start - 1] !== '\n' ? '\n' : ''
-            replacement = `${prefix}### ${inner}\n`
-            cursorOffset = start + replacement.length
-        } else if (type === 'bullet') {
-            if (selected) {
-                replacement = selected
-                    .split('\n')
-                    .map((line) => (line.trim() ? `- ${line.replace(/^[-•*]\s+/, '')}` : line))
-                    .join('\n')
-            } else {
-                const prefix = start > 0 && description[start - 1] !== '\n' ? '\n' : ''
-                replacement = `${prefix}- `
-            }
-            cursorOffset = start + replacement.length
-        } else if (type === 'numbered') {
-            if (selected) {
-                let count = 1
-                replacement = selected
-                    .split('\n')
-                    .map((line) =>
-                        line.trim() ? `${count++}. ${line.replace(/^\d+\.\s+/, '')}` : line
-                    )
-                    .join('\n')
-            } else {
-                const prefix = start > 0 && description[start - 1] !== '\n' ? '\n' : ''
-                replacement = `${prefix}1. `
-            }
-            cursorOffset = start + replacement.length
+    const execEditorCommand = (command, value = null) => {
+        const el = editorRef.current
+        if (!el) return
+        if (document.activeElement !== el) {
+            el.focus()
         }
 
-        const updated = description.slice(0, start) + replacement + description.slice(end)
-        setDescription(updated)
+        if (command === 'formatBlock' && value === 'H3') {
+            const currentBlock = (document.queryCommandValue('formatBlock') || '').toLowerCase()
+            document.execCommand('formatBlock', false, currentBlock === 'h3' ? 'P' : 'H3')
+        } else {
+            document.execCommand(command, false, value)
+        }
 
-        requestAnimationFrame(() => {
-            textarea.focus()
-            textarea.setSelectionRange(cursorOffset, cursorOffset)
-        })
+        syncEditorToState()
+        updateToolbarState()
     }
 
-    const insertSnippet = (snippetText) => {
-        setRulesPreviewMode(false)
-        setDescription((prev) => {
-            const trimmed = prev.trimEnd()
-            return trimmed ? `${trimmed}\n\n${snippetText}` : snippetText
-        })
-        requestAnimationFrame(() => {
-            rulesTextareaRef.current?.focus()
-        })
+    const appendHtmlBlock = (htmlSnippet) => {
+        const el = editorRef.current
+        if (!el) return
+        const currentEmpty = getPlainTextLength(el.innerHTML) === 0
+        el.innerHTML = currentEmpty ? htmlSnippet : `${el.innerHTML}${htmlSnippet}`
+        syncEditorToState()
+        el.focus()
     }
 
-    const handleInsertFullTemplate = () => {
-        setRulesPreviewMode(false)
-        setDescription((prev) => {
-            const trimmed = prev.trim()
-            return trimmed ? `${trimmed}\n\n${FULL_RULES_TEMPLATE}` : FULL_RULES_TEMPLATE
-        })
-        requestAnimationFrame(() => {
-            rulesTextareaRef.current?.focus()
-        })
+    const handleClearRules = () => {
+        if (!editorRef.current) return
+        editorRef.current.innerHTML = ''
+        setDescription('')
+        editorRef.current.focus()
+        updateToolbarState()
     }
 
     const handleMapsUrlChange = async (val) => {
@@ -545,7 +492,9 @@ export default function PostListing({
             return
         }
 
-        if (!description.trim()) {
+        const rawHtml = editorRef.current ? editorRef.current.innerHTML : description
+        const cleanedDescription = sanitizeRichHtml(rawHtml)
+        if (getPlainTextLength(cleanedDescription) === 0) {
             setErrorMsg('Please add rules, utility bills, food timings, or important information.')
             return
         }
@@ -596,7 +545,7 @@ export default function PostListing({
                 longitude: Number(longitude),
                 gender,
                 tags: selectedTags,
-                description: description.trim(),
+                description: cleanedDescription,
                 image_url: finalImages[0],
                 images: finalImages,
             }
@@ -1003,7 +952,7 @@ export default function PostListing({
 
                     <div>
                         <label className="block text-sm font-semibold text-slate-800 mb-2">
-                            Amenities & Lifestyle Tags
+                            Amenities &amp; Lifestyle Tags
                         </label>
                         <div className="flex flex-wrap gap-2">
                             {AVAILABLE_TAGS.map((tag) => {
@@ -1026,7 +975,7 @@ export default function PostListing({
                         </div>
                     </div>
 
-                    {/* Rules, Regulations & Important Info with Formatting Toolbar */}
+                    {/* Modern Visual WYSIWYG Rules, Regulations & Important Info Editor */}
                     <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
@@ -1034,12 +983,12 @@ export default function PostListing({
                                     Rules, Regulations &amp; Important Info <span className="text-red-500">*</span>
                                 </label>
                                 <p className="text-[11px] text-slate-500">
-                                    Mention electricity charges, water bill, food timings, rent due date, and notice period / leaving rules.
+                                    Share electricity charges, water bill, food timings, rent due date, and notice period / leaving rules.
                                 </p>
                             </div>
                             <button
                                 type="button"
-                                onClick={handleInsertFullTemplate}
+                                onClick={() => appendHtmlBlock(FULL_RULES_TEMPLATE_HTML)}
                                 className="px-3 py-1.5 rounded-xl bg-[#f3effa] hover:bg-[#e8dff7] text-[#330285] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
                             >
                                 <FileText className="w-3.5 h-3.5" />
@@ -1048,103 +997,129 @@ export default function PostListing({
                         </div>
 
                         <div className="rounded-2xl border border-slate-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-[#330285]">
-                            {/* Formatting Toolbar */}
+                            {/* WYSIWYG Toolbar (onMouseDown preventDefault keeps selection & scroll intact) */}
                             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
                                 <div className="flex items-center gap-1">
                                     <button
                                         type="button"
-                                        onClick={() => applyFormatting('heading')}
+                                        onMouseDown={(e) => {
+                                            e.preventDefault()
+                                            execEditorCommand('formatBlock', 'H3')
+                                        }}
                                         title="Section Heading"
-                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                            activeFormats.heading
+                                                ? 'bg-[#330285] text-white'
+                                                : 'text-slate-600 hover:bg-white hover:text-[#330285]'
+                                        }`}
                                     >
                                         <Heading2 className="w-4 h-4" />
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => applyFormatting('bold')}
+                                        onMouseDown={(e) => {
+                                            e.preventDefault()
+                                            execEditorCommand('bold')
+                                        }}
                                         title="Bold"
-                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                            activeFormats.bold
+                                                ? 'bg-[#330285] text-white'
+                                                : 'text-slate-600 hover:bg-white hover:text-[#330285]'
+                                        }`}
                                     >
                                         <Bold className="w-4 h-4" />
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => applyFormatting('bullet')}
+                                        onMouseDown={(e) => {
+                                            e.preventDefault()
+                                            execEditorCommand('italic')
+                                        }}
+                                        title="Italic"
+                                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                            activeFormats.italic
+                                                ? 'bg-[#330285] text-white'
+                                                : 'text-slate-600 hover:bg-white hover:text-[#330285]'
+                                        }`}
+                                    >
+                                        <Italic className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onMouseDown={(e) => {
+                                            e.preventDefault()
+                                            execEditorCommand('insertUnorderedList')
+                                        }}
                                         title="Bullet List"
-                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                            activeFormats.ul
+                                                ? 'bg-[#330285] text-white'
+                                                : 'text-slate-600 hover:bg-white hover:text-[#330285]'
+                                        }`}
                                     >
                                         <List className="w-4 h-4" />
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => applyFormatting('numbered')}
+                                        onMouseDown={(e) => {
+                                            e.preventDefault()
+                                            execEditorCommand('insertOrderedList')
+                                        }}
                                         title="Numbered List"
-                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                        className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                            activeFormats.ol
+                                                ? 'bg-[#330285] text-white'
+                                                : 'text-slate-600 hover:bg-white hover:text-[#330285]'
+                                        }`}
                                     >
                                         <ListOrdered className="w-4 h-4" />
                                     </button>
                                 </div>
 
-                                <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5">
+                                {!isRulesEmpty && (
                                     <button
                                         type="button"
-                                        onClick={() => setRulesPreviewMode(false)}
-                                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
-                                            !rulesPreviewMode
-                                                ? 'bg-white text-[#330285] shadow-xs'
-                                                : 'text-slate-600'
-                                        }`}
+                                        onClick={handleClearRules}
+                                        className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 inline-flex items-center gap-1 cursor-pointer transition"
                                     >
-                                        <Pencil className="w-3 h-3" />
-                                        Write
+                                        <Eraser className="w-3.5 h-3.5" />
+                                        Clear
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setRulesPreviewMode(true)}
-                                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
-                                            rulesPreviewMode
-                                                ? 'bg-white text-[#330285] shadow-xs'
-                                                : 'text-slate-600'
-                                        }`}
-                                    >
-                                        <Eye className="w-3 h-3" />
-                                        Preview
-                                    </button>
-                                </div>
+                                )}
                             </div>
 
                             {/* Quick Section Chips */}
-                            {!rulesPreviewMode && (
-                                <div className="flex flex-wrap gap-1.5 px-3 py-2 bg-slate-50/50 border-b border-slate-100">
-                                    {SECTION_SNIPPETS.map((snippet) => (
-                                        <button
-                                            key={snippet.label}
-                                            type="button"
-                                            onClick={() => insertSnippet(snippet.text)}
-                                            className="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-[#330285]/40 text-[11px] font-medium text-slate-700 hover:text-[#330285] cursor-pointer transition"
-                                        >
-                                            {snippet.label}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                            <div className="flex flex-wrap gap-1.5 px-3 py-2 bg-slate-50/50 border-b border-slate-100">
+                                {SECTION_SNIPPETS.map((snippet) => (
+                                    <button
+                                        key={snippet.label}
+                                        type="button"
+                                        onClick={() => appendHtmlBlock(snippet.html)}
+                                        className="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-[#330285]/40 text-[11px] font-medium text-slate-700 hover:text-[#330285] cursor-pointer transition"
+                                    >
+                                        {snippet.label}
+                                    </button>
+                                ))}
+                            </div>
 
-                            {/* Editor or Live Preview */}
-                            {rulesPreviewMode ? (
-                                <div className="p-4 min-h-[160px] bg-white">
-                                    {renderFormattedRules(description)}
-                                </div>
-                            ) : (
-                                <textarea
-                                    ref={rulesTextareaRef}
-                                    rows={7}
-                                    required
-                                    value={description}
-                                    onChange={(e) => setDescription(e.target.value)}
-                                    placeholder={`Example:\n### Electricity & Water Bill\n- **Electricity:** Separate meter (₹8/unit)\n- **Water:** Included in rent\n\n### Food & Mess Timings\n- **Breakfast:** 8:00 AM – 9:30 AM\n- **Dinner:** 8:00 PM – 9:30 PM\n\n### Rent & Leaving Rules\n- **Rent Due:** 1st–5th of every month\n- **Notice Period:** 30 days before leaving`}
-                                    className="w-full px-3.5 py-3 text-sm bg-white focus:outline-none resize-y"
+                            {/* Visual Rich-Text Canvas */}
+                            <div className="relative">
+                                {isRulesEmpty && (
+                                    <div className="pointer-events-none absolute inset-0 px-3.5 py-3 text-sm text-slate-400 leading-relaxed">
+                                        Write PG rules, electricity &amp; water bill details, food timings, rent due date, and notice period — or tap &ldquo;Insert Full Template&rdquo; above...
+                                    </div>
+                                )}
+                                <div
+                                    ref={editorRef}
+                                    contentEditable
+                                    suppressContentEditableWarning
+                                    onInput={syncEditorToState}
+                                    onKeyUp={updateToolbarState}
+                                    onMouseUp={updateToolbarState}
+                                    className="min-h-[190px] max-h-[380px] overflow-y-auto px-3.5 py-3 text-sm text-slate-700 leading-relaxed focus:outline-none [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-[#330285] [&_h3]:mt-3 [&_h3:first-child]:mt-0 [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 [&_li]:my-0.5 [&_p]:my-1 [&_strong]:font-semibold [&_strong]:text-slate-900"
                                 />
-                            )}
+                            </div>
                         </div>
                     </div>
 

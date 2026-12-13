@@ -20,6 +20,66 @@ import {
   Pencil,
 } from 'lucide-react'
 
+const renderRichNode = (node, key) => {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.textContent
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return null
+
+  const tag = node.tagName.toUpperCase()
+  const children = Array.from(node.childNodes).map((child, idx) =>
+    renderRichNode(child, `${key}-${idx}`)
+  )
+
+  switch (tag) {
+    case 'H3':
+      return (
+        <h3 key={key} className="text-sm font-bold text-[#330285] pt-2 first:pt-0">
+          {children}
+        </h3>
+      )
+    case 'P':
+    case 'DIV':
+      return (
+        <p key={key} className="text-sm text-slate-600 leading-relaxed">
+          {children}
+        </p>
+      )
+    case 'STRONG':
+    case 'B':
+      return (
+        <strong key={key} className="font-semibold text-slate-900">
+          {children}
+        </strong>
+      )
+    case 'EM':
+    case 'I':
+      return (
+        <em key={key} className="italic">
+          {children}
+        </em>
+      )
+    case 'UL':
+      return (
+        <ul key={key} className="list-disc pl-5 space-y-1 text-sm text-slate-600">
+          {children}
+        </ul>
+      )
+    case 'OL':
+      return (
+        <ol key={key} className="list-decimal pl-5 space-y-1 text-sm text-slate-600">
+          {children}
+        </ol>
+      )
+    case 'LI':
+      return <li key={key}>{children}</li>
+    case 'BR':
+      return <br key={key} />
+    default:
+      return <span key={key}>{children}</span>
+  }
+}
+
 const renderInlineBold = (text) => {
   const parts = text.split(/(\*\*[^*]+\*\*)/g)
   return parts.map((part, idx) => {
@@ -43,6 +103,20 @@ const renderFormattedRules = (text) => {
     )
   }
 
+  // 1. Render rich HTML from the visual WYSIWYG editor safely
+  if (/<(h3|p|div|ul|ol|li|strong|b|em|i|br)\b/i.test(text)) {
+    const parser = new DOMParser()
+    const doc = parser.parseFromString(text, 'text/html')
+    return (
+      <div className="space-y-1.5">
+        {Array.from(doc.body.childNodes).map((node, idx) =>
+          renderRichNode(node, `rich-${idx}`)
+        )}
+      </div>
+    )
+  }
+
+  // 2. Backward-compatible Markdown & plain-text fallback
   const lines = text.split('\n')
   const blocks = []
   let bulletBuffer = []
