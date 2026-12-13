@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { parseCoordsFromMapsInput } from '../utils/distance'
 import {
@@ -13,6 +13,13 @@ import {
     Navigation,
     Loader2,
     ExternalLink,
+    Bold,
+    List,
+    ListOrdered,
+    Heading2,
+    FileText,
+    Eye,
+    Pencil,
 } from 'lucide-react'
 
 const AVAILABLE_TAGS = [
@@ -29,6 +36,133 @@ const AVAILABLE_TAGS = [
 const MAX_FILES = 15
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024 // 20 MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+
+const FULL_RULES_TEMPLATE = `### Electricity & Water Bill
+- **Electricity:** Separate meter / ₹ per unit (or included)
+- **Water:** Included in monthly rent
+
+### Food & Mess Timings
+- **Breakfast:** 8:00 AM – 9:30 AM
+- **Lunch / Tiffin:** 1:00 PM – 2:30 PM
+- **Dinner:** 8:00 PM – 9:30 PM
+
+### Rent & Leaving Rules
+- **Rent Due Date:** 1st to 5th of every month
+- **Security Deposit:** 1 month rent (refundable on exit)
+- **Notice Period:** 30 days prior notice required before leaving
+
+### Gate & General Rules
+- **Gate Closing / Curfew:** Mention timing or 24/7 entry
+- **Visitors / Guests:** Mention allowed hours or restrictions`
+
+const SECTION_SNIPPETS = [
+    {
+        label: '+ Electricity & Water',
+        text: `### Electricity & Water Bill\n- **Electricity:** \n- **Water:** `,
+    },
+    {
+        label: '+ Food Timings',
+        text: `### Food & Mess Timings\n- **Breakfast:** \n- **Dinner:** `,
+    },
+    {
+        label: '+ Rent & Leaving Rules',
+        text: `### Rent & Leaving Rules\n- **Rent Due Date:** \n- **Notice Period:** \n- **Security Deposit:** `,
+    },
+]
+
+const renderInlineBold = (text) => {
+    const parts = text.split(/(\*\*[^*]+\*\*)/g)
+    return parts.map((part, idx) => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+            return (
+                <strong key={idx} className="font-semibold text-slate-900">
+                    {part.slice(2, -2)}
+                </strong>
+            )
+        }
+        return <span key={idx}>{part}</span>
+    })
+}
+
+const renderFormattedRules = (text) => {
+    if (!text.trim()) {
+        return (
+            <p className="text-xs text-slate-400 italic">
+                Nothing written yet. Switch to Write or tap &ldquo;Insert Full Template&rdquo; to get started.
+            </p>
+        )
+    }
+
+    const lines = text.split('\n')
+    const blocks = []
+    let bulletBuffer = []
+    let numberedBuffer = []
+
+    const flushBullets = (keyPrefix) => {
+        if (bulletBuffer.length > 0) {
+            blocks.push(
+                <ul key={`ul-${keyPrefix}`} className="list-disc pl-5 space-y-1 text-sm text-slate-700">
+                    {bulletBuffer.map((item, i) => (
+                        <li key={i}>{renderInlineBold(item)}</li>
+                    ))}
+                </ul>
+            )
+            bulletBuffer = []
+        }
+    }
+
+    const flushNumbered = (keyPrefix) => {
+        if (numberedBuffer.length > 0) {
+            blocks.push(
+                <ol key={`ol-${keyPrefix}`} className="list-decimal pl-5 space-y-1 text-sm text-slate-700">
+                    {numberedBuffer.map((item, i) => (
+                        <li key={i}>{renderInlineBold(item)}</li>
+                    ))}
+                </ol>
+            )
+            numberedBuffer = []
+        }
+    }
+
+    lines.forEach((rawLine, idx) => {
+        const line = rawLine.trim()
+        if (!line) {
+            flushBullets(idx)
+            flushNumbered(idx)
+            return
+        }
+
+        if (line.startsWith('### ')) {
+            flushBullets(idx)
+            flushNumbered(idx)
+            blocks.push(
+                <h4 key={`h-${idx}`} className="text-sm font-bold text-[#330285] pt-2 first:pt-0">
+                    {renderInlineBold(line.slice(4))}
+                </h4>
+            )
+        } else if (/^[-•*]\s+/.test(line)) {
+            flushNumbered(idx)
+            bulletBuffer.push(line.replace(/^[-•*]\s+/, ''))
+        } else if (/^\d+\.\s+/.test(line)) {
+            flushBullets(idx)
+            numberedBuffer.push(line.replace(/^\d+\.\s+/, ''))
+        } else {
+            flushBullets(idx)
+            flushNumbered(idx)
+            blocks.push(
+                <p key={`p-${idx}`} className="text-sm text-slate-700 leading-relaxed">
+                    {renderInlineBold(line)}
+                </p>
+            )
+        }
+    })
+
+    flushBullets('end')
+    flushNumbered('end')
+
+    return <div className="space-y-2">{blocks}</div>
+}
+
 const compressImage = (file) =>
     new Promise((resolve) => {
         const img = new Image()
@@ -80,10 +214,13 @@ export default function PostListing({
     const [gender, setGender] = useState('Boys')
     const [selectedTags, setSelectedTags] = useState(['Wi-Fi'])
     const [description, setDescription] = useState('')
+    const [rulesPreviewMode, setRulesPreviewMode] = useState(false)
     const [existingImages, setExistingImages] = useState([]) // existing URLs when editing
     const [imageFiles, setImageFiles] = useState([]) // [{ file, preview }]
     const [loading, setLoading] = useState(false)
     const [errorMsg, setErrorMsg] = useState('')
+
+    const rulesTextareaRef = useRef(null)
 
     const isEditing = Boolean(editingListing)
     const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin'
@@ -115,6 +252,7 @@ export default function PostListing({
             setGender(editingListing.gender || 'Boys')
             setSelectedTags(editingListing.tags || [])
             setDescription(editingListing.description || '')
+            setRulesPreviewMode(false)
             const initialImgs =
                 editingListing.images && editingListing.images.length > 0
                     ? editingListing.images
@@ -137,6 +275,7 @@ export default function PostListing({
             setGender('Boys')
             setSelectedTags(['Wi-Fi'])
             setDescription('')
+            setRulesPreviewMode(false)
             setExistingImages([])
             setImageFiles([])
             setErrorMsg('')
@@ -164,6 +303,84 @@ export default function PostListing({
     const totalPhotoCount = existingImages.length + imageFiles.length
     const totalBytes = imageFiles.reduce((sum, item) => sum + item.file.size, 0)
     const totalMB = (totalBytes / (1024 * 1024)).toFixed(1)
+
+    const applyFormatting = (type) => {
+        const textarea = rulesTextareaRef.current
+        if (!textarea) return
+
+        setRulesPreviewMode(false)
+        const start = textarea.selectionStart
+        const end = textarea.selectionEnd
+        const selected = description.slice(start, end)
+        let replacement = ''
+        let cursorOffset = 0
+
+        if (type === 'bold') {
+            const inner = selected || 'bold text'
+            replacement = `**${inner}**`
+            cursorOffset = start + replacement.length
+        } else if (type === 'heading') {
+            const inner = selected || 'Section Title'
+            const prefix = start > 0 && description[start - 1] !== '\n' ? '\n' : ''
+            replacement = `${prefix}### ${inner}\n`
+            cursorOffset = start + replacement.length
+        } else if (type === 'bullet') {
+            if (selected) {
+                replacement = selected
+                    .split('\n')
+                    .map((line) => (line.trim() ? `- ${line.replace(/^[-•*]\s+/, '')}` : line))
+                    .join('\n')
+            } else {
+                const prefix = start > 0 && description[start - 1] !== '\n' ? '\n' : ''
+                replacement = `${prefix}- `
+            }
+            cursorOffset = start + replacement.length
+        } else if (type === 'numbered') {
+            if (selected) {
+                let count = 1
+                replacement = selected
+                    .split('\n')
+                    .map((line) =>
+                        line.trim() ? `${count++}. ${line.replace(/^\d+\.\s+/, '')}` : line
+                    )
+                    .join('\n')
+            } else {
+                const prefix = start > 0 && description[start - 1] !== '\n' ? '\n' : ''
+                replacement = `${prefix}1. `
+            }
+            cursorOffset = start + replacement.length
+        }
+
+        const updated = description.slice(0, start) + replacement + description.slice(end)
+        setDescription(updated)
+
+        requestAnimationFrame(() => {
+            textarea.focus()
+            textarea.setSelectionRange(cursorOffset, cursorOffset)
+        })
+    }
+
+    const insertSnippet = (snippetText) => {
+        setRulesPreviewMode(false)
+        setDescription((prev) => {
+            const trimmed = prev.trimEnd()
+            return trimmed ? `${trimmed}\n\n${snippetText}` : snippetText
+        })
+        requestAnimationFrame(() => {
+            rulesTextareaRef.current?.focus()
+        })
+    }
+
+    const handleInsertFullTemplate = () => {
+        setRulesPreviewMode(false)
+        setDescription((prev) => {
+            const trimmed = prev.trim()
+            return trimmed ? `${trimmed}\n\n${FULL_RULES_TEMPLATE}` : FULL_RULES_TEMPLATE
+        })
+        requestAnimationFrame(() => {
+            rulesTextareaRef.current?.focus()
+        })
+    }
 
     const handleMapsUrlChange = async (val) => {
         setMapsUrl(val)
@@ -325,6 +542,11 @@ export default function PostListing({
             setErrorMsg(
                 'Exact property coordinates are required so students can sort by nearest distance. Use "Detect My GPS" or paste coordinates.'
             )
+            return
+        }
+
+        if (!description.trim()) {
+            setErrorMsg('Please add rules, utility bills, food timings, or important information.')
             return
         }
 
@@ -492,7 +714,7 @@ export default function PostListing({
                                     Student Verification Required
                                 </h2>
                                 <p className="text-xs text-slate-600 mt-1.5 mb-5 leading-relaxed">
-                                    To keep CozyGrad free from brokers and spam, please verify your College ID and graduation year in your Profile before posting.
+                                    To keep CozyGrad trustworthy and peer-verified, please verify your College ID and graduation year in your Profile before posting.
                                 </p>
                                 <button
                                     type="button"
@@ -520,8 +742,8 @@ export default function PostListing({
                         </h1>
                         <p className="text-[11px] text-slate-500">
                             {isEditing
-                                ? 'Update your room details and photos'
-                                : 'Share your room details with verified students'}
+                                ? 'Update your listing details and photos'
+                                : 'Share firsthand stay details with verified students'}
                         </p>
                     </div>
                     {isEditing && onCancelEdit && (
@@ -546,8 +768,8 @@ export default function PostListing({
                         </h1>
                         <p className="text-sm text-slate-500 mt-1">
                             {isEditing
-                                ? 'Update your room details and photos'
-                                : 'Share your room details with verified students'}
+                                ? 'Update your listing details and photos'
+                                : 'Share firsthand stay details with verified students'}
                         </p>
                     </div>
                     {isEditing && onCancelEdit && (
@@ -804,18 +1026,126 @@ export default function PostListing({
                         </div>
                     </div>
 
-                    <div>
-                        <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                            Room & Rent Details
-                        </label>
-                        <textarea
-                            rows={3}
-                            required
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                            placeholder="Mention security deposit, electricity rules, food timings, or roommate preferences..."
-                            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#330285]"
-                        />
+                    {/* Rules, Regulations & Important Info with Formatting Toolbar */}
+                    <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <label className="block text-sm font-semibold text-slate-800">
+                                    Rules, Regulations &amp; Important Info <span className="text-red-500">*</span>
+                                </label>
+                                <p className="text-[11px] text-slate-500">
+                                    Mention electricity charges, water bill, food timings, rent due date, and notice period / leaving rules.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleInsertFullTemplate}
+                                className="px-3 py-1.5 rounded-xl bg-[#f3effa] hover:bg-[#e8dff7] text-[#330285] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+                            >
+                                <FileText className="w-3.5 h-3.5" />
+                                Insert Full Template
+                            </button>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-300 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-[#330285]">
+                            {/* Formatting Toolbar */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
+                                <div className="flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => applyFormatting('heading')}
+                                        title="Section Heading"
+                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                    >
+                                        <Heading2 className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => applyFormatting('bold')}
+                                        title="Bold"
+                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                    >
+                                        <Bold className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => applyFormatting('bullet')}
+                                        title="Bullet List"
+                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                    >
+                                        <List className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => applyFormatting('numbered')}
+                                        title="Numbered List"
+                                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-[#330285] transition cursor-pointer"
+                                    >
+                                        <ListOrdered className="w-4 h-4" />
+                                    </button>
+                                </div>
+
+                                <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setRulesPreviewMode(false)}
+                                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                                            !rulesPreviewMode
+                                                ? 'bg-white text-[#330285] shadow-xs'
+                                                : 'text-slate-600'
+                                        }`}
+                                    >
+                                        <Pencil className="w-3 h-3" />
+                                        Write
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setRulesPreviewMode(true)}
+                                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                                            rulesPreviewMode
+                                                ? 'bg-white text-[#330285] shadow-xs'
+                                                : 'text-slate-600'
+                                        }`}
+                                    >
+                                        <Eye className="w-3 h-3" />
+                                        Preview
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Quick Section Chips */}
+                            {!rulesPreviewMode && (
+                                <div className="flex flex-wrap gap-1.5 px-3 py-2 bg-slate-50/50 border-b border-slate-100">
+                                    {SECTION_SNIPPETS.map((snippet) => (
+                                        <button
+                                            key={snippet.label}
+                                            type="button"
+                                            onClick={() => insertSnippet(snippet.text)}
+                                            className="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-[#330285]/40 text-[11px] font-medium text-slate-700 hover:text-[#330285] cursor-pointer transition"
+                                        >
+                                            {snippet.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* Editor or Live Preview */}
+                            {rulesPreviewMode ? (
+                                <div className="p-4 min-h-[160px] bg-white">
+                                    {renderFormattedRules(description)}
+                                </div>
+                            ) : (
+                                <textarea
+                                    ref={rulesTextareaRef}
+                                    rows={7}
+                                    required
+                                    value={description}
+                                    onChange={(e) => setDescription(e.target.value)}
+                                    placeholder={`Example:\n### Electricity & Water Bill\n- **Electricity:** Separate meter (₹8/unit)\n- **Water:** Included in rent\n\n### Food & Mess Timings\n- **Breakfast:** 8:00 AM – 9:30 AM\n- **Dinner:** 8:00 PM – 9:30 PM\n\n### Rent & Leaving Rules\n- **Rent Due:** 1st–5th of every month\n- **Notice Period:** 30 days before leaving`}
+                                    className="w-full px-3.5 py-3 text-sm bg-white focus:outline-none resize-y"
+                                />
+                            )}
+                        </div>
                     </div>
 
                     {/* Multi-Photo Upload (Up to 15 photos, 20 MB total) */}

@@ -20,6 +20,99 @@ import {
   Pencil,
 } from 'lucide-react'
 
+const renderInlineBold = (text) => {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-slate-900">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <span key={idx}>{part}</span>
+  })
+}
+
+const renderFormattedRules = (text) => {
+  if (!text || !text.trim()) {
+    return (
+      <p className="text-sm text-slate-500">
+        No additional rules or important information provided.
+      </p>
+    )
+  }
+
+  const lines = text.split('\n')
+  const blocks = []
+  let bulletBuffer = []
+  let numberedBuffer = []
+
+  const flushBullets = (keyPrefix) => {
+    if (bulletBuffer.length > 0) {
+      blocks.push(
+        <ul key={`ul-${keyPrefix}`} className="list-disc pl-5 space-y-1 text-sm text-slate-600">
+          {bulletBuffer.map((item, i) => (
+            <li key={i}>{renderInlineBold(item)}</li>
+          ))}
+        </ul>
+      )
+      bulletBuffer = []
+    }
+  }
+
+  const flushNumbered = (keyPrefix) => {
+    if (numberedBuffer.length > 0) {
+      blocks.push(
+        <ol key={`ol-${keyPrefix}`} className="list-decimal pl-5 space-y-1 text-sm text-slate-600">
+          {numberedBuffer.map((item, i) => (
+            <li key={i}>{renderInlineBold(item)}</li>
+          ))}
+        </ol>
+      )
+      numberedBuffer = []
+    }
+  }
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trim()
+    if (!line) {
+      flushBullets(idx)
+      flushNumbered(idx)
+      return
+    }
+
+    if (line.startsWith('### ')) {
+      flushBullets(idx)
+      flushNumbered(idx)
+      blocks.push(
+        <h3 key={`h-${idx}`} className="text-sm font-bold text-[#330285] pt-2 first:pt-0">
+          {renderInlineBold(line.slice(4))}
+        </h3>
+      )
+    } else if (/^[-•*]\s+/.test(line)) {
+      flushNumbered(idx)
+      bulletBuffer.push(line.replace(/^[-•*]\s+/, ''))
+    } else if (/^\d+\.\s+/.test(line)) {
+      flushBullets(idx)
+      numberedBuffer.push(line.replace(/^\d+\.\s+/, ''))
+    } else {
+      flushBullets(idx)
+      flushNumbered(idx)
+      blocks.push(
+        <p key={`p-${idx}`} className="text-sm text-slate-600 leading-relaxed">
+          {renderInlineBold(line)}
+        </p>
+      )
+    }
+  })
+
+  flushBullets('end')
+  flushNumbered('end')
+
+  return <div className="space-y-2">{blocks}</div>
+}
+
 export default function ListingDetails({
   listing,
   currentUserId,
@@ -137,7 +230,7 @@ export default function ListingDetails({
 
       <div className="max-w-5xl mx-auto md:px-6 md:pt-6">
         <div className="md:grid md:grid-cols-12 md:gap-6 items-start">
-          {/* LEFT COLUMN: Photos + Description + Amenities */}
+          {/* LEFT COLUMN: Photos + Rules & Amenities */}
           <div className="md:col-span-7 space-y-4">
             {/* Photo Carousel */}
             <div className="h-64 md:h-96 bg-[#f3effa] relative md:rounded-2xl md:overflow-hidden md:border md:border-slate-200">
@@ -204,21 +297,19 @@ export default function ListingDetails({
               </div>
             )}
 
-            {/* Description & Amenities (shown below photos on desktop, below title on mobile) */}
+            {/* Rules & Amenities (shown below photos on desktop, below title on mobile) */}
             <div className="hidden md:block space-y-4">
               <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-                <h2 className="text-sm font-bold text-slate-900 mb-2">
-                  Room & Rent Details
+                <h2 className="text-sm font-bold text-slate-900 mb-3">
+                  Rules, Regulations &amp; Important Info
                 </h2>
-                <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                  {listing.description || 'No additional description provided.'}
-                </p>
+                {renderFormattedRules(listing.description)}
               </div>
 
               {listing.tags && listing.tags.length > 0 && (
                 <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
                   <h2 className="text-sm font-bold text-slate-900 mb-3">
-                    Amenities & Lifestyle
+                    Amenities &amp; Lifestyle
                   </h2>
                   <div className="flex flex-wrap gap-2">
                     {listing.tags.map((tag, idx) => (
@@ -370,21 +461,19 @@ export default function ListingDetails({
               )}
             </div>
 
-            {/* Mobile-only Description & Amenities */}
+            {/* Mobile-only Rules & Amenities */}
             <div className="md:hidden space-y-4">
               <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-                <h2 className="text-sm font-bold text-slate-900 mb-1.5">
-                  Room & Rent Details
+                <h2 className="text-sm font-bold text-slate-900 mb-2.5">
+                  Rules, Regulations &amp; Important Info
                 </h2>
-                <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                  {listing.description || 'No additional description provided.'}
-                </p>
+                {renderFormattedRules(listing.description)}
               </div>
 
               {listing.tags && listing.tags.length > 0 && (
                 <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
                   <h2 className="text-sm font-bold text-slate-900 mb-2.5">
-                    Amenities & Lifestyle
+                    Amenities &amp; Lifestyle
                   </h2>
                   <div className="flex flex-wrap gap-2">
                     {listing.tags.map((tag, idx) => (
